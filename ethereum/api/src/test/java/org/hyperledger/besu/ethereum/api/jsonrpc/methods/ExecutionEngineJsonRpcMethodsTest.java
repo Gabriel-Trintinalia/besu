@@ -34,6 +34,7 @@ import org.hyperledger.besu.ethereum.mainnet.ProtocolSchedule;
 import org.hyperledger.besu.ethereum.trie.forest.ForestWorldStateArchive;
 import org.hyperledger.besu.ethereum.trie.pathbased.bonsai.provider.PathBasedWorldStateProvider;
 import org.hyperledger.besu.ethereum.worldstate.WorldStateArchive;
+import org.hyperledger.besu.evm.frame.CodeAccessTracer;
 import org.hyperledger.besu.plugin.services.MetricsSystem;
 
 import java.util.Arrays;
@@ -45,11 +46,26 @@ import io.vertx.core.Vertx;
 import org.junit.jupiter.api.Test;
 
 class ExecutionEngineJsonRpcMethodsTest {
+  private static final String WITNESS_METHOD =
+      RpcMethod.ENGINE_NEW_PAYLOAD_WITH_WITNESS_V5.getMethodName();
+
+  // The witness method is only registered with code access tracing on, which is fixed when the JVM
+  // starts: this class runs with it off in the `test` task and with it on in `witnessTest`.
   private static final List<String> ALL_ENGINE_METHOD_NAMES =
       Arrays.stream(RpcMethod.values())
           .map(RpcMethod::getMethodName)
           .filter(name -> name.startsWith("engine_"))
+          .filter(name -> CodeAccessTracer.ENABLED || !name.equals(WITNESS_METHOD))
           .toList();
+
+  @Test
+  void registersTheWitnessMethodOnlyWithCodeAccessTracing() {
+    final Map<String, JsonRpcMethod> engineMethods = createEngineMethods(Optional.of(0L));
+
+    assertThat(engineMethods.containsKey(WITNESS_METHOD)).isEqualTo(CodeAccessTracer.ENABLED);
+    assertThat(advertisedCapabilities(engineMethods).contains(WITNESS_METHOD))
+        .isEqualTo(CodeAccessTracer.ENABLED);
+  }
 
   /**
    * Ensures that all methods returned by create() are valid and declared "engine_" methods. This

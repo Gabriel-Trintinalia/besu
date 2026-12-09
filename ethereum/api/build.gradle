@@ -182,7 +182,28 @@ tasks.register('generateTestBlockchain') {
 }
 test.dependsOn(generateTestBlockchain)
 
+// Code access tracing can only be switched on when the JVM starts (see CodeAccessTracer), and the
+// witness methods are only registered with it on. So the tests that need those methods registered
+// run in their own JVM, and the rest of the tests keep the default, tracing off.
+def witnessMethodsTests = [
+  '**/DebugExecutionWitnessJsonRpcHttpBySpecTest*'
+]
 test {
-  // The witness methods are only registered with code access tracing on (see CodeAccessTracer).
-  systemProperty 'besu.evm.codeAccessTracing', 'true'
+  exclude witnessMethodsTests
 }
+def witnessTest = tasks.register('witnessTest', Test) {
+  description = 'Runs the tests that need the witness methods registered, with code access tracing on.'
+  group = 'verification'
+  testClassesDirs = sourceSets.test.output.classesDirs
+  classpath = sourceSets.test.runtimeClasspath
+  jvmArgs = test.jvmArgs
+  // ExecutionEngineJsonRpcMethodsTest checks the registration both ways, so it runs in both tasks.
+  include witnessMethodsTests + [
+    '**/ExecutionEngineJsonRpcMethodsTest*'
+  ]
+  systemProperty 'besu.evm.codeAccessTracing', 'true'
+  useJUnitPlatform {}
+  dependsOn generateTestBlockchain
+}
+// CI runs `test`, so the witness tests run along with it.
+test.finalizedBy(witnessTest)
