@@ -180,6 +180,16 @@ public class QbftBesuControllerBuilder extends BesuControllerBuilder {
         transactionValidatorProvider);
   }
 
+  /**
+   * QBFT validators always produce blocks, with no mining flag. Before a merge transition, mining
+   * enabled is what starts the pre-merge coordinator, so a QBFT chain keeps running to its terminal
+   * block.
+   */
+  @Override
+  public void overrideMiningConfiguration(final MiningConfiguration fromCli) {
+    fromCli.setMiningEnabled(true);
+  }
+
   @Override
   protected SubProtocolConfiguration createSubProtocolConfiguration(
       final EthProtocolManager ethProtocolManager,

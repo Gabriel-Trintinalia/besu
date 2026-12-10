@@ -17,6 +17,7 @@ package org.hyperledger.besu.consensus.common.bft;
 import org.hyperledger.besu.datatypes.Hash;
 import org.hyperledger.besu.ethereum.core.BlockHeader;
 import org.hyperledger.besu.ethereum.core.BlockHeaderFunctions;
+import org.hyperledger.besu.ethereum.mainnet.MainnetBlockHeaderFunctions;
 
 import java.util.function.Function;
 
@@ -64,6 +65,11 @@ public class BftBlockHeaderFunctions implements BlockHeaderFunctions {
 
   @Override
   public Hash hash(final BlockHeader header) {
+    // BFT blocks have a difficulty of 1. A block with none is a proof of stake block after a
+    // merge transition, which a node still before the merge may be handed: hash it as one
+    if (header.getDifficulty().isZero()) {
+      return MainnetBlockHeaderFunctions.createHash(header);
+    }
     return hashFunction.apply(header);
   }
 

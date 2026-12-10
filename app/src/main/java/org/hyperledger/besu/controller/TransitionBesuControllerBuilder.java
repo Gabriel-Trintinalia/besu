@@ -39,6 +39,7 @@ import org.hyperledger.besu.ethereum.eth.manager.EthProtocolManager;
 import org.hyperledger.besu.ethereum.eth.manager.EthScheduler;
 import org.hyperledger.besu.ethereum.eth.manager.MergePeerFilter;
 import org.hyperledger.besu.ethereum.eth.manager.peertask.PeerTaskExecutor;
+import org.hyperledger.besu.ethereum.eth.manager.snap.SnapProtocolManager;
 import org.hyperledger.besu.ethereum.eth.peervalidation.PeerValidator;
 import org.hyperledger.besu.ethereum.eth.sync.DefaultSynchronizer;
 import org.hyperledger.besu.ethereum.eth.sync.PivotBlockSelector;
@@ -51,6 +52,7 @@ import org.hyperledger.besu.ethereum.eth.transactions.TransactionPoolConfigurati
 import org.hyperledger.besu.ethereum.forkid.ForkIdManager;
 import org.hyperledger.besu.ethereum.mainnet.BalConfiguration;
 import org.hyperledger.besu.ethereum.mainnet.ProtocolSchedule;
+import org.hyperledger.besu.ethereum.p2p.config.SubProtocolConfiguration;
 import org.hyperledger.besu.ethereum.storage.StorageProvider;
 import org.hyperledger.besu.ethereum.worldstate.DataStorageConfiguration;
 import org.hyperledger.besu.ethereum.worldstate.WorldStateArchive;
@@ -58,6 +60,7 @@ import org.hyperledger.besu.ethereum.worldstate.WorldStateStorageCoordinator;
 import org.hyperledger.besu.evm.internal.EvmConfiguration;
 import org.hyperledger.besu.metrics.ObservableMetricsSystem;
 import org.hyperledger.besu.plugin.ServiceManager;
+import org.hyperledger.besu.plugin.services.BesuEvents;
 import org.hyperledger.besu.plugin.services.permissioning.NodeMessagePermissioningProvider;
 
 import java.math.BigInteger;
@@ -184,6 +187,16 @@ public class TransitionBesuControllerBuilder extends BesuControllerBuilder {
   }
 
   @Override
+  protected SubProtocolConfiguration createSubProtocolConfiguration(
+      final EthProtocolManager ethProtocolManager,
+      final Optional<SnapProtocolManager> maybeSnapProtocolManager) {
+    // the pre-merge consensus may have a wire protocol of its own, such as QBFT's istanbul/100,
+    // which must run until the terminal block
+    return preMergeBesuControllerBuilder.createSubProtocolConfiguration(
+        ethProtocolManager, maybeSnapProtocolManager);
+  }
+
+  @Override
   protected ProtocolSchedule createProtocolSchedule() {
     transitionProtocolSchedule =
         new TransitionProtocolSchedule(
@@ -211,6 +224,10 @@ public class TransitionBesuControllerBuilder extends BesuControllerBuilder {
       final Blockchain blockchain,
       final WorldStateArchive worldStateArchive,
       final ProtocolSchedule protocolSchedule) {
+    // the delegates build their contexts from this builder's simulator: QBFT's contract mode
+    // reads its validators with it
+    preMergeBesuControllerBuilder.transactionSimulator = transactionSimulator;
+    mergeBesuControllerBuilder.transactionSimulator = transactionSimulator;
     return new TransitionContext(
         preMergeBesuControllerBuilder.createConsensusContext(
             blockchain, worldStateArchive, protocolSchedule),
@@ -255,6 +272,22 @@ public class TransitionBesuControllerBuilder extends BesuControllerBuilder {
           .getConsensusContext(MergeContext.class)
           .addNewUnverifiedForkchoiceListener(sync);
     }
+
+    // snap and checkpoint sync move the head without importing blocks one by one, so nothing
+    // tells the merge context it may now be past the terminal block; look once sync is done
+    syncState.subscribeCompletionReached(
+        new BesuEvents.InitialSyncCompletionListener() {
+          @Override
+          public void onInitialSyncCompleted() {
+            final Blockchain blockchain = protocolContext.getBlockchain();
+            blockchain
+                .getTotalDifficultyByHash(blockchain.getChainHeadHash())
+                .ifPresent(protocolContext.getConsensusContext(MergeContext.class)::setIsPostMerge);
+          }
+
+          @Override
+          public void onInitialSyncRestart() {}
+        });
 
     return sync;
   }
