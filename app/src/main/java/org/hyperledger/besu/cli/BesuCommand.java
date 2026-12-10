@@ -2838,10 +2838,14 @@ public class BesuCommand implements DefaultCommandValues, Runnable {
   }
 
   private SecurityModule securityModule() {
-    return securityModuleService
-        .getByName(securityModuleName)
-        .orElseThrow(() -> new RuntimeException("Security Module not found: " + securityModuleName))
-        .get();
+    final SecurityModule securityModule =
+        securityModuleService
+            .getByName(securityModuleName)
+            .orElseThrow(
+                () -> new RuntimeException("Security Module not found: " + securityModuleName))
+            .get();
+    securityModuleService.setActiveSecurityModule(securityModule);
+    return securityModule;
   }
 
   private File resolveNodePrivateKeyFile(final File nodePrivateKeyFile) {

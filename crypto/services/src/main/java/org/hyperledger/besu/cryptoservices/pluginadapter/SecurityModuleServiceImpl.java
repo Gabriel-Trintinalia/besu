@@ -23,6 +23,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 import javax.inject.Inject;
 
+import org.jspecify.annotations.Nullable;
+
 /** The Security module service implementation. */
 public class SecurityModuleServiceImpl implements SecurityModuleService {
 
@@ -33,6 +35,8 @@ public class SecurityModuleServiceImpl implements SecurityModuleService {
   private final Map<String, Supplier<SecurityModule>> securityModuleSuppliers =
       new ConcurrentHashMap<>();
 
+  private volatile @Nullable SecurityModule activeSecurityModule;
+
   @Override
   public void register(final String name, final Supplier<SecurityModule> securityModuleSupplier) {
     securityModuleSuppliers.put(name, securityModuleSupplier);
@@ -41,5 +45,19 @@ public class SecurityModuleServiceImpl implements SecurityModuleService {
   @Override
   public Optional<Supplier<SecurityModule>> getByName(final String name) {
     return Optional.ofNullable(securityModuleSuppliers.get(name));
+  }
+
+  @Override
+  public Optional<SecurityModule> getActiveSecurityModule() {
+    return Optional.ofNullable(activeSecurityModule);
+  }
+
+  /**
+   * Records the security module the node signs with.
+   *
+   * @param securityModule the node's security module
+   */
+  public void setActiveSecurityModule(final SecurityModule securityModule) {
+    this.activeSecurityModule = securityModule;
   }
 }

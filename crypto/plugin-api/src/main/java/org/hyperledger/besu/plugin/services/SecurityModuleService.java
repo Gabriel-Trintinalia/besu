@@ -42,4 +42,15 @@ public interface SecurityModuleService extends BesuService {
    * @return Optional reference of Security Module Supplier, or empty if it hasn't been registered.
    */
   Optional<Supplier<SecurityModule>> getByName(String name);
+
+  /**
+   * Returns the security module the node signs with, for plugins that sign on the node's behalf,
+   * such as a consensus plugin. Empty until the node has selected its security module, which
+   * happens before plugins are started.
+   *
+   * @return the node's security module, if selected
+   */
+  default Optional<SecurityModule> getActiveSecurityModule() {
+    return Optional.empty();
+  }
 }
