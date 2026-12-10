@@ -114,6 +114,7 @@ import org.hyperledger.besu.plugin.services.storage.DataStorageFormat;
 import org.hyperledger.besu.plugin.services.storage.WorldStateKeyValueStorage;
 import org.hyperledger.besu.plugin.services.storage.WorldStatePreimageStorage;
 import org.hyperledger.besu.services.BesuPluginContextImpl;
+import org.hyperledger.besu.services.SubProtocolServiceImpl;
 
 import java.io.Closeable;
 import java.math.BigInteger;
@@ -217,6 +218,9 @@ public abstract class BesuControllerBuilder implements MiningConfigurationOverri
   private int numberOfBlockHeadersToCache = 0;
   private boolean isCacheLastBlockHeadersPreloadEnabled;
   private boolean senderNonceIndexingEnabled = false;
+
+  /** The sub-protocols registered by plugins. */
+  private List<SubProtocolServiceImpl.Registration> pluginSubProtocols = List.of();
 
   /** Whether p2p networking is enabled. */
   protected boolean p2pEnabled = true;
@@ -632,6 +636,18 @@ public abstract class BesuControllerBuilder implements MiningConfigurationOverri
   }
 
   /**
+   * Sets the sub-protocols registered by plugins, added to the node's network.
+   *
+   * @param pluginSubProtocols the plugin sub-protocols
+   * @return the besu controller builder
+   */
+  public BesuControllerBuilder pluginSubProtocols(
+      final List<SubProtocolServiceImpl.Registration> pluginSubProtocols) {
+    this.pluginSubProtocols = pluginSubProtocols;
+    return this;
+  }
+
+  /**
    * check if early round change is enabled when f+1 RC messages from higher rounds are received
    *
    * @param isEarlyRoundChangeEnabled whether to enable early round change
@@ -956,6 +972,10 @@ public abstract class BesuControllerBuilder implements MiningConfigurationOverri
 
     final SubProtocolConfiguration subProtocolConfiguration =
         createSubProtocolConfiguration(ethProtocolManager, maybeSnapProtocolManager);
+    pluginSubProtocols.forEach(
+        registration ->
+            subProtocolConfiguration.withSubProtocol(
+                registration.subProtocol(), registration.protocolManager()));
 
     final JsonRpcMethods additionalJsonRpcMethodFactory =
         createAdditionalJsonRpcMethodFactory(
