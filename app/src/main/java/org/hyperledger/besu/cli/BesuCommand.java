@@ -175,6 +175,7 @@ import org.hyperledger.besu.nat.NatMethod;
 import org.hyperledger.besu.plugin.CoreConfiguration;
 import org.hyperledger.besu.plugin.rpc.RpcConfiguration;
 import org.hyperledger.besu.plugin.services.BesuConfiguration;
+import org.hyperledger.besu.plugin.services.GenesisConfigService;
 import org.hyperledger.besu.plugin.services.HealthCheckService;
 import org.hyperledger.besu.plugin.services.MetricsSystem;
 import org.hyperledger.besu.plugin.services.PicoCLIOptions;
@@ -189,6 +190,7 @@ import org.hyperledger.besu.plugin.storage.StorageConfiguration;
 import org.hyperledger.besu.services.BesuConfigurationImpl;
 import org.hyperledger.besu.services.BesuPluginContextImpl;
 import org.hyperledger.besu.services.BesuPluginServiceRegistrar;
+import org.hyperledger.besu.services.GenesisConfigServiceImpl;
 import org.hyperledger.besu.services.PicoCLIOptionsImpl;
 import org.hyperledger.besu.services.StorageServiceImpl;
 import org.hyperledger.besu.services.SubProtocolServiceImpl;
@@ -339,6 +341,8 @@ public class BesuCommand implements DefaultCommandValues, Runnable {
   private final SecurityModuleServiceImpl securityModuleService;
   private final PermissioningServiceImpl permissioningService;
   private final SubProtocolServiceImpl subProtocolService = new SubProtocolServiceImpl();
+  private final GenesisConfigServiceImpl genesisConfigService =
+      new GenesisConfigServiceImpl(() -> this.genesisConfigSupplier.get());
   private final RpcEndpointServiceImpl rpcEndpointServiceImpl;
 
   private final Map<String, String> environment;
@@ -1123,6 +1127,8 @@ public class BesuCommand implements DefaultCommandValues, Runnable {
     besuController = buildController();
 
     besuPluginContext.beforeExternalServices();
+    // a genesis section for a plugin this node lacks: the chain cannot be followed without it
+    genesisConfigService.checkPluginConfigsClaimed();
 
     runner = buildRunner();
     runner.startExternalServices();
@@ -1369,6 +1375,7 @@ public class BesuCommand implements DefaultCommandValues, Runnable {
   private void preparePlugins() {
     besuPluginContext.addService(PicoCLIOptions.class, new PicoCLIOptionsImpl(commandLine));
     besuPluginContext.addService(SubProtocolService.class, subProtocolService);
+    besuPluginContext.addService(GenesisConfigService.class, genesisConfigService);
 
     metricCategoryRegistry.addCategories(BesuMetricCategory.class);
     metricCategoryRegistry.addCategories(StandardMetricCategory.class);

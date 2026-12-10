@@ -212,7 +212,11 @@ public class BesuPluginContextImpl implements ServiceManager, PluginVersionsProv
             e);
       } else {
         throw new RuntimeException(
-            "Error registering plugin of type " + plugin.getClass().getName(), e);
+            "Error registering plugin of type "
+                + plugin.getClass().getName()
+                + ": "
+                + e.getMessage(),
+            e);
       }
       return false;
     }
@@ -248,7 +252,9 @@ public class BesuPluginContextImpl implements ServiceManager, PluginVersionsProv
         } else {
           throw new RuntimeException(
               "Error calling `beforeExternalServices` on plugin of type "
-                  + plugin.getClass().getName(),
+                  + plugin.getClass().getName()
+                  + ": "
+                  + e.getMessage(),
               e);
         }
       }
@@ -284,7 +290,11 @@ public class BesuPluginContextImpl implements ServiceManager, PluginVersionsProv
           pluginsIterator.remove();
         } else {
           throw new RuntimeException(
-              "Error starting plugin of type " + plugin.getClass().getName(), e);
+              "Error starting plugin of type "
+                  + plugin.getClass().getName()
+                  + ": "
+                  + e.getMessage(),
+              e);
         }
       }
     }
@@ -317,7 +327,9 @@ public class BesuPluginContextImpl implements ServiceManager, PluginVersionsProv
         } else {
           throw new RuntimeException(
               "Error calling `afterExternalServicePostMainLoop` on plugin of type "
-                  + plugin.getClass().getName(),
+                  + plugin.getClass().getName()
+                  + ": "
+                  + e.getMessage(),
               e);
         }
       }

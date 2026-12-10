@@ -399,6 +399,16 @@ public interface GenesisConfigOptions {
   OptionalInt getEvmStackSize();
 
   /**
+   * The plugin-owned sections of the config, {@code config.plugins.<name>}: settings of a plugin
+   * the chain depends on, such as an external consensus.
+   *
+   * @return each section as JSON with lowercase keys, by lowercase plugin name
+   */
+  default Map<String, String> getPluginConfigs() {
+    return Map.of();
+  }
+
+  /**
    * As map map.
    *
    * @return the map

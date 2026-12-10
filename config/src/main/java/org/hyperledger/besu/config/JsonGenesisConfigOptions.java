@@ -31,6 +31,7 @@ import java.util.OptionalLong;
 import java.util.TreeMap;
 import java.util.stream.Stream;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.google.common.collect.ImmutableMap;
 import org.apache.tuweni.units.bigints.UInt256;
@@ -462,6 +463,17 @@ public class JsonGenesisConfigOptions implements GenesisConfigOptions {
   public Optional<Address> getBuilderExitRequestContractAddress() {
     return JsonUtil.getString(configRoot, BUILDER_EXIT_REQUEST_CONTRACT_ADDRESS_KEY)
         .map(Address::fromHexString);
+  }
+
+  @Override
+  public Map<String, String> getPluginConfigs() {
+    final JsonNode plugins = configRoot.get("plugins");
+    if (plugins == null || !plugins.isObject()) {
+      return Map.of();
+    }
+    final Map<String, String> sections = new TreeMap<>();
+    plugins.properties().forEach(e -> sections.put(e.getKey(), e.getValue().toString()));
+    return sections;
   }
 
   @Override
