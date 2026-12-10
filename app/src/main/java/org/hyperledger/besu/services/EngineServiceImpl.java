@@ -32,6 +32,7 @@ import org.hyperledger.besu.plugin.services.engine.EngineService;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.locks.ReentrantLock;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -40,7 +41,8 @@ import org.slf4j.LoggerFactory;
  * {@link EngineService} backed by the node's {@link MergeMiningCoordinator}.
  *
  * <p>Follows the same steps as the {@code engine_*} JSON-RPC methods, minus parameter parsing and
- * fork-window checks, which belong to the RPC layer.
+ * fork-window checks, which belong to the RPC layer. Like the RPC methods, {@code newPayload} and
+ * {@code forkchoiceUpdated} are applied one at a time, in call order, whichever threads call them.
  */
 public class EngineServiceImpl implements EngineService {
   private static final Logger LOG = LoggerFactory.getLogger(EngineServiceImpl.class);
@@ -48,6 +50,7 @@ public class EngineServiceImpl implements EngineService {
   private final MergeMiningCoordinator mergeCoordinator;
   private final MergeContext mergeContext;
   private final ProtocolContext protocolContext;
+  private final ReentrantLock chainUpdateLock = new ReentrantLock(true);
 
   /**
    * Creates the service.
@@ -64,6 +67,17 @@ public class EngineServiceImpl implements EngineService {
 
   @Override
   public PayloadStatus newPayload(
+      final org.hyperledger.besu.plugin.data.BlockHeader header,
+      final org.hyperledger.besu.plugin.data.BlockBody body) {
+    chainUpdateLock.lock();
+    try {
+      return applyNewPayload(header, body);
+    } finally {
+      chainUpdateLock.unlock();
+    }
+  }
+
+  private PayloadStatus applyNewPayload(
       final org.hyperledger.besu.plugin.data.BlockHeader header,
       final org.hyperledger.besu.plugin.data.BlockBody body) {
     final Block block = new Block((BlockHeader) header, (BlockBody) body);
@@ -101,6 +115,20 @@ public class EngineServiceImpl implements EngineService {
 
   @Override
   public ForkchoiceUpdatedResult forkchoiceUpdated(
+      final Hash headBlockHash,
+      final Hash safeBlockHash,
+      final Hash finalizedBlockHash,
+      final Optional<PayloadAttributes> payloadAttributes) {
+    chainUpdateLock.lock();
+    try {
+      return applyForkchoiceUpdate(
+          headBlockHash, safeBlockHash, finalizedBlockHash, payloadAttributes);
+    } finally {
+      chainUpdateLock.unlock();
+    }
+  }
+
+  private ForkchoiceUpdatedResult applyForkchoiceUpdate(
       final Hash headBlockHash,
       final Hash safeBlockHash,
       final Hash finalizedBlockHash,
