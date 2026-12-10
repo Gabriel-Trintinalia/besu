@@ -15,6 +15,7 @@
 package org.hyperledger.besu.services;
 
 import org.hyperledger.besu.Runner;
+import org.hyperledger.besu.consensus.merge.blockcreation.MergeMiningCoordinator;
 import org.hyperledger.besu.controller.BesuController;
 import org.hyperledger.besu.ethereum.api.pluginadapter.HealthCheckServiceImpl;
 import org.hyperledger.besu.ethereum.api.pluginadapter.TraceServiceImpl;
@@ -40,6 +41,7 @@ import org.hyperledger.besu.plugin.services.TransactionSelectionService;
 import org.hyperledger.besu.plugin.services.TransactionSimulationService;
 import org.hyperledger.besu.plugin.services.TransactionValidatorService;
 import org.hyperledger.besu.plugin.services.WorldStateService;
+import org.hyperledger.besu.plugin.services.engine.EngineService;
 import org.hyperledger.besu.plugin.services.metrics.MetricCategoryRegistry;
 import org.hyperledger.besu.plugin.services.mining.MiningService;
 import org.hyperledger.besu.plugin.services.p2p.P2PService;
@@ -215,6 +217,12 @@ public final class BesuPluginServiceRegistrar {
             besuController.getProtocolSchedule()));
 
     registerMiningService(pluginContext, besuController);
+
+    if (besuController.getMiningCoordinator() instanceof MergeMiningCoordinator mergeCoordinator) {
+      pluginContext.addService(
+          EngineService.class,
+          new EngineServiceImpl(mergeCoordinator, besuController.getProtocolContext()));
+    }
 
     pluginContext.addService(
         BlockSimulationService.class,
