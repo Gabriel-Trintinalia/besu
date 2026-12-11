@@ -20,9 +20,13 @@ import org.hyperledger.besu.consensus.common.bft.ConsensusRoundHelpers;
 import org.hyperledger.besu.consensus.common.bft.ConsensusRoundIdentifier;
 import org.hyperledger.besu.consensus.qbft.core.messagewrappers.Commit;
 import org.hyperledger.besu.consensus.qbft.core.types.QbftBlockCodec;
-import org.hyperledger.besu.crypto.SECPSignature;
+import org.hyperledger.besu.consensus.qbft.core.types.QbftCommitSealVerifier;
 import org.hyperledger.besu.datatypes.Hash;
 
+import java.util.ArrayList;
+import java.util.List;
+
+import org.apache.tuweni.bytes.Bytes;
 import org.apache.tuweni.bytes.Bytes32;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -52,8 +56,12 @@ public class CommitValidatorTest {
   @Test
   public void commitIsValidIfItMatchesExpectedValues() {
     for (int i = 0; i < VALIDATOR_COUNT; i++) {
-      final SECPSignature commitSeal =
-          validators.getNode(i).getNodeKey().sign(Bytes32.wrap(expectedHash.getBytes()));
+      final Bytes commitSeal =
+          validators
+              .getNode(i)
+              .getNodeKey()
+              .sign(Bytes32.wrap(expectedHash.getBytes()))
+              .encodedBytes();
       final Commit msg =
           validators.getMessageFactory(i).createCommit(round, expectedHash, commitSeal);
       assertThat(validator.validate(msg)).isTrue();
@@ -63,8 +71,8 @@ public class CommitValidatorTest {
   @Test
   public void commitSignedByANonValidatorFails() {
     final QbftNode nonValidator = QbftNode.create(qbftBlockCodec);
-    final SECPSignature commitSeal =
-        nonValidator.getNodeKey().sign(Bytes32.wrap(expectedHash.getBytes()));
+    final Bytes commitSeal =
+        nonValidator.getNodeKey().sign(Bytes32.wrap(expectedHash.getBytes())).encodedBytes();
     final Commit msg =
         nonValidator.getMessageFactory().createCommit(round, expectedHash, commitSeal);
     assertThat(validator.validate(msg)).isFalse();
@@ -72,8 +80,12 @@ public class CommitValidatorTest {
 
   @Test
   public void commitForWrongRoundFails() {
-    final SECPSignature commitSeal =
-        validators.getNode(0).getNodeKey().sign(Bytes32.wrap(expectedHash.getBytes()));
+    final Bytes commitSeal =
+        validators
+            .getNode(0)
+            .getNodeKey()
+            .sign(Bytes32.wrap(expectedHash.getBytes()))
+            .encodedBytes();
     final Commit msg =
         validators
             .getMessageFactory(0)
@@ -83,8 +95,12 @@ public class CommitValidatorTest {
 
   @Test
   public void commitForWrongSequenceFails() {
-    final SECPSignature commitSeal =
-        validators.getNode(0).getNodeKey().sign(Bytes32.wrap(expectedHash.getBytes()));
+    final Bytes commitSeal =
+        validators
+            .getNode(0)
+            .getNodeKey()
+            .sign(Bytes32.wrap(expectedHash.getBytes()))
+            .encodedBytes();
     final Commit msg =
         validators
             .getMessageFactory(0)
@@ -94,8 +110,12 @@ public class CommitValidatorTest {
 
   @Test
   public void commitWithWrongDigestFails() {
-    final SECPSignature commitSeal =
-        validators.getNode(0).getNodeKey().sign(Bytes32.wrap(expectedHash.getBytes()));
+    final Bytes commitSeal =
+        validators
+            .getNode(0)
+            .getNodeKey()
+            .sign(Bytes32.wrap(expectedHash.getBytes()))
+            .encodedBytes();
     final Commit msg =
         validators
             .getMessageFactory(0)
@@ -105,14 +125,67 @@ public class CommitValidatorTest {
 
   @Test
   public void commitWithMismatchedSealFails() {
-    final SECPSignature commitSeal =
+    final Bytes commitSeal =
         validators
             .getNode(0)
             .getNodeKey()
-            .sign(Bytes32.wrap(Hash.fromHexStringLenient("0x2").getBytes()));
+            .sign(Bytes32.wrap(Hash.fromHexStringLenient("0x2").getBytes()))
+            .encodedBytes();
     final Commit msg =
         validators.getMessageFactory(0).createCommit(round, expectedHash, commitSeal);
 
     assertThat(validator.validate(msg)).isFalse();
+  }
+
+  @Test
+  public void commitWithMalformedSealFailsWithoutThrowing() {
+    for (final Bytes seal :
+        List.of(Bytes.EMPTY, Bytes.repeat((byte) 1, 10), Bytes.repeat((byte) 0xff, 65))) {
+      final Commit msg = validators.getMessageFactory(0).createCommit(round, expectedHash, seal);
+      assertThat(validator.validate(msg)).isFalse();
+    }
+  }
+
+  @Test
+  public void commitSealIsCheckedWithTheGivenVerifier() {
+    final Bytes seal = Bytes.repeat((byte) 0x5a, 7740);
+    final List<Object[]> calls = new ArrayList<>();
+    final QbftCommitSealVerifier verifier =
+        (height, author, commitHash, s) -> {
+          calls.add(new Object[] {height, author, commitHash, s});
+          return s.equals(seal) && author.equals(validators.getNode(0).getAddress());
+        };
+    final CommitValidator customValidator =
+        new CommitValidator(
+            validators.getNodeAddresses(), round, expectedHash, expectedCommitHash, verifier);
+
+    assertThat(
+            customValidator.validate(
+                validators.getMessageFactory(0).createCommit(round, expectedHash, seal)))
+        .isTrue();
+    assertThat(calls.getFirst())
+        .containsExactly(
+            round.getSequenceNumber(),
+            validators.getNode(0).getAddress(),
+            expectedCommitHash,
+            seal);
+
+    // the same seal sent by another validator is not theirs
+    assertThat(
+            customValidator.validate(
+                validators.getMessageFactory(1).createCommit(round, expectedHash, seal)))
+        .isFalse();
+
+    // an ECDSA seal does not pass a verifier for another scheme
+    final Bytes ecdsaSeal =
+        validators
+            .getNode(0)
+            .getNodeKey()
+            .sign(Bytes32.wrap(expectedCommitHash.getBytes()))
+            .encodedBytes();
+    assertThat(
+            customValidator.validate(
+                validators.getMessageFactory(0).createCommit(round, expectedHash, ecdsaSeal)))
+        .isFalse();
   }
 }

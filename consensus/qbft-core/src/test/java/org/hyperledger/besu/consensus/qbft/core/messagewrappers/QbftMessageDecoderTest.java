@@ -81,7 +81,8 @@ public class QbftMessageDecoderTest {
             new ConsensusRoundIdentifier(20L, 0),
             Hash.ZERO,
             SignatureAlgorithmFactory.getInstance()
-                .createSignature(BigInteger.ONE, BigInteger.ONE, (byte) 0));
+                .createSignature(BigInteger.ONE, BigInteger.ONE, (byte) 0)
+                .encodedBytes());
     final SignedData<CommitPayload> signed =
         SignedData.create(
             payload, nodeKey.sign(Bytes32.wrap(payload.hashForSignature().getBytes())));

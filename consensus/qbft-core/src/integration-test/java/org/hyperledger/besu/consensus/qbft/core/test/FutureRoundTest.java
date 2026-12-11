@@ -29,13 +29,13 @@ import org.hyperledger.besu.consensus.qbft.core.support.RoundSpecificPeers;
 import org.hyperledger.besu.consensus.qbft.core.support.TestContext;
 import org.hyperledger.besu.consensus.qbft.core.support.TestContextBuilder;
 import org.hyperledger.besu.consensus.qbft.core.types.QbftBlock;
-import org.hyperledger.besu.crypto.SECPSignature;
 
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.List;
 
+import org.apache.tuweni.bytes.Bytes;
 import org.apache.tuweni.bytes.Bytes32;
 import org.junit.jupiter.api.Test;
 
@@ -107,11 +107,12 @@ public class FutureRoundTest {
 
     final QbftBlock commitBlock =
         createCommitBlockFromProposalBlock(futureBlock, futureRoundId.getRoundNumber());
-    final SECPSignature commitSeal =
+    final Bytes commitSeal =
         context
             .getLocalNodeParams()
             .getNodeKey()
-            .sign(Bytes32.wrap(commitBlock.getHash().getBytes()));
+            .sign(Bytes32.wrap(commitBlock.getHash().getBytes()))
+            .encodedBytes();
     final Commit expectedCommit =
         localNodeMessageFactory.createCommit(futureRoundId, futureBlock.getHash(), commitSeal);
     peers.verifyMessagesReceived(expectedCommit);

@@ -15,6 +15,7 @@
 package org.hyperledger.besu.consensus.qbft.core.statemachine;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.entry;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -124,7 +125,9 @@ public class RoundStateTest {
             .createCommit(
                 roundIdentifier,
                 blockHash,
-                SIGNATURE_ALGORITHM.createSignature(BigInteger.ONE, BigInteger.ONE, (byte) 1));
+                SIGNATURE_ALGORITHM
+                    .createSignature(BigInteger.ONE, BigInteger.ONE, (byte) 1)
+                    .encodedBytes());
 
     roundState.addCommitMessage(commit);
     assertThat(roundState.isPrepared()).isFalse();
@@ -227,7 +230,9 @@ public class RoundStateTest {
             .createCommit(
                 roundIdentifier,
                 blockHash,
-                SIGNATURE_ALGORITHM.createSignature(BigInteger.ONE, BigInteger.TEN, (byte) 1));
+                SIGNATURE_ALGORITHM
+                    .createSignature(BigInteger.ONE, BigInteger.TEN, (byte) 1)
+                    .encodedBytes());
 
     final Commit invalidCommit =
         validatorMessageFactories
@@ -235,7 +240,9 @@ public class RoundStateTest {
             .createCommit(
                 roundIdentifier,
                 blockHash,
-                SIGNATURE_ALGORITHM.createSignature(BigInteger.TEN, BigInteger.TEN, (byte) 1));
+                SIGNATURE_ALGORITHM
+                    .createSignature(BigInteger.TEN, BigInteger.TEN, (byte) 1)
+                    .encodedBytes());
 
     // RoundState has a quorum size of 3, meaning 1 proposal and 2 commits are required to be
     // 'committed'.
@@ -258,7 +265,8 @@ public class RoundStateTest {
     assertThat(roundState.setProposedBlock(proposal)).isTrue();
     assertThat(roundState.isPrepared()).isFalse();
     assertThat(roundState.isCommitted()).isFalse();
-    assertThat(roundState.getCommitSeals()).containsOnly(validCommit.getCommitSeal());
+    assertThat(roundState.getCommitSeals())
+        .containsExactly(entry(validCommit.getAuthor(), validCommit.getCommitSeal()));
   }
 
   @Test
@@ -284,7 +292,9 @@ public class RoundStateTest {
         committerMessageFactory.createCommit(
             roundIdentifier,
             blockHash,
-            SIGNATURE_ALGORITHM.createSignature(BigInteger.valueOf(5), BigInteger.ONE, (byte) 0));
+            SIGNATURE_ALGORITHM
+                .createSignature(BigInteger.valueOf(5), BigInteger.ONE, (byte) 0)
+                .encodedBytes());
 
     // quorum 1: if the bad-seal Commit were kept, the round would commit
     final RoundState roundState = new RoundState(roundIdentifier, 1, messageValidator);
@@ -351,7 +361,9 @@ public class RoundStateTest {
             .createCommit(
                 roundIdentifier,
                 blockHash,
-                SIGNATURE_ALGORITHM.createSignature(BigInteger.ONE, BigInteger.TEN, (byte) 1));
+                SIGNATURE_ALGORITHM
+                    .createSignature(BigInteger.ONE, BigInteger.TEN, (byte) 1)
+                    .encodedBytes());
 
     final Commit secondCommit =
         validatorMessageFactories
@@ -359,7 +371,9 @@ public class RoundStateTest {
             .createCommit(
                 roundIdentifier,
                 blockHash,
-                SIGNATURE_ALGORITHM.createSignature(BigInteger.TEN, BigInteger.TEN, (byte) 1));
+                SIGNATURE_ALGORITHM
+                    .createSignature(BigInteger.TEN, BigInteger.TEN, (byte) 1)
+                    .encodedBytes());
 
     final Proposal proposal =
         validatorMessageFactories
@@ -374,7 +388,9 @@ public class RoundStateTest {
     assertThat(roundState.isCommitted()).isTrue();
 
     assertThat(roundState.getCommitSeals())
-        .containsOnly(firstCommit.getCommitSeal(), secondCommit.getCommitSeal());
+        .containsExactly(
+            entry(firstCommit.getAuthor(), firstCommit.getCommitSeal()),
+            entry(secondCommit.getAuthor(), secondCommit.getCommitSeal()));
   }
 
   @Test

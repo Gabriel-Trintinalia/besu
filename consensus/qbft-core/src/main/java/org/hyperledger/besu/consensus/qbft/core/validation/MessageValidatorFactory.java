@@ -19,6 +19,7 @@ import org.hyperledger.besu.consensus.common.bft.ConsensusRoundIdentifier;
 import org.hyperledger.besu.consensus.common.bft.blockcreation.ProposerSelector;
 import org.hyperledger.besu.consensus.qbft.core.types.QbftBlockHeader;
 import org.hyperledger.besu.consensus.qbft.core.types.QbftBlockInterface;
+import org.hyperledger.besu.consensus.qbft.core.types.QbftCommitSealVerifier;
 import org.hyperledger.besu.consensus.qbft.core.types.QbftProtocolSchedule;
 import org.hyperledger.besu.consensus.qbft.core.types.QbftValidatorProvider;
 import org.hyperledger.besu.consensus.qbft.core.validation.MessageValidator.SubsequentMessageValidator;
@@ -33,6 +34,7 @@ public class MessageValidatorFactory {
   private final QbftProtocolSchedule protocolSchedule;
   private final QbftValidatorProvider validatorProvider;
   private final QbftBlockInterface blockInterface;
+  private final QbftCommitSealVerifier commitSealVerifier;
 
   /**
    * Instantiates a new Message validator factory.
@@ -47,10 +49,34 @@ public class MessageValidatorFactory {
       final QbftProtocolSchedule protocolSchedule,
       final QbftValidatorProvider validatorProvider,
       final QbftBlockInterface blockInterface) {
+    this(
+        proposerSelector,
+        protocolSchedule,
+        validatorProvider,
+        blockInterface,
+        QbftCommitSealVerifier.ecRecover());
+  }
+
+  /**
+   * Instantiates a new Message validator factory that checks commit seals with the given verifier.
+   *
+   * @param proposerSelector the proposer selector
+   * @param protocolSchedule the protocol schedule
+   * @param validatorProvider the validator provider
+   * @param blockInterface the block interface
+   * @param commitSealVerifier the commit seal verifier
+   */
+  public MessageValidatorFactory(
+      final ProposerSelector proposerSelector,
+      final QbftProtocolSchedule protocolSchedule,
+      final QbftValidatorProvider validatorProvider,
+      final QbftBlockInterface blockInterface,
+      final QbftCommitSealVerifier commitSealVerifier) {
     this.proposerSelector = proposerSelector;
     this.protocolSchedule = protocolSchedule;
     this.validatorProvider = validatorProvider;
     this.blockInterface = blockInterface;
+    this.commitSealVerifier = commitSealVerifier;
   }
 
   /**
@@ -101,7 +127,7 @@ public class MessageValidatorFactory {
     return new MessageValidator(
         block ->
             new SubsequentMessageValidator(
-                validatorsForHeight, roundIdentifier, block, blockInterface),
+                validatorsForHeight, roundIdentifier, block, blockInterface, commitSealVerifier),
         proposalValidator);
   }
 

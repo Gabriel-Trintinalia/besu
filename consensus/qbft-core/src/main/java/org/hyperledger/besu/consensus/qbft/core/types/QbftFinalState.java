@@ -42,6 +42,15 @@ public interface QbftFinalState {
   NodeKey getNodeKey();
 
   /**
+   * Gets the signer of this node's commit seals. The default signs with the node key.
+   *
+   * @return the commit seal signer
+   */
+  default QbftCommitSealSigner getCommitSealSigner() {
+    return QbftCommitSealSigner.nodeKey(getNodeKey());
+  }
+
+  /**
    * Gets round timer.
    *
    * @return the round timer

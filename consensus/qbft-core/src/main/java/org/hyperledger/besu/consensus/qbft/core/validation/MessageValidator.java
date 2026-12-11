@@ -20,6 +20,7 @@ import org.hyperledger.besu.consensus.qbft.core.messagewrappers.Prepare;
 import org.hyperledger.besu.consensus.qbft.core.messagewrappers.Proposal;
 import org.hyperledger.besu.consensus.qbft.core.types.QbftBlock;
 import org.hyperledger.besu.consensus.qbft.core.types.QbftBlockInterface;
+import org.hyperledger.besu.consensus.qbft.core.types.QbftCommitSealVerifier;
 import org.hyperledger.besu.datatypes.Address;
 
 import java.util.Collection;
@@ -52,12 +53,40 @@ public class MessageValidator {
         final ConsensusRoundIdentifier targetRound,
         final QbftBlock proposalBlock,
         final QbftBlockInterface blockInterface) {
+      this(
+          validators,
+          targetRound,
+          proposalBlock,
+          blockInterface,
+          QbftCommitSealVerifier.ecRecover());
+    }
+
+    /**
+     * Instantiates a new Subsequent message validator that checks commit seals with the given
+     * verifier.
+     *
+     * @param validators the validators
+     * @param targetRound the target round
+     * @param proposalBlock the proposal block
+     * @param blockInterface the block interface
+     * @param commitSealVerifier the commit seal verifier
+     */
+    public SubsequentMessageValidator(
+        final Collection<Address> validators,
+        final ConsensusRoundIdentifier targetRound,
+        final QbftBlock proposalBlock,
+        final QbftBlockInterface blockInterface,
+        final QbftCommitSealVerifier commitSealVerifier) {
       final QbftBlock commitBlock =
           blockInterface.replaceRoundForCommitBlock(proposalBlock, targetRound.getRoundNumber());
       prepareValidator = new PrepareValidator(validators, targetRound, proposalBlock.getHash());
       commitValidator =
           new CommitValidator(
-              validators, targetRound, proposalBlock.getHash(), commitBlock.getHash());
+              validators,
+              targetRound,
+              proposalBlock.getHash(),
+              commitBlock.getHash(),
+              commitSealVerifier);
     }
 
     /**

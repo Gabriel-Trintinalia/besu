@@ -14,11 +14,13 @@
  */
 package org.hyperledger.besu.consensus.qbft.core.types;
 
-import org.hyperledger.besu.crypto.SECPSignature;
+import org.hyperledger.besu.datatypes.Address;
 import org.hyperledger.besu.ethereum.mainnet.block.access.list.BlockAccessList;
 
-import java.util.Collection;
+import java.util.Map;
 import java.util.Optional;
+
+import org.apache.tuweni.bytes.Bytes;
 
 /** Responsible for creating a block. */
 public interface QbftBlockCreator {
@@ -45,9 +47,10 @@ public interface QbftBlockCreator {
    *
    * @param block the block
    * @param roundNumber the round number
-   * @param commitSeals the commit seals
+   * @param commitSeals the commit seals by the validator that made them, in the form the chain's
+   *     {@link QbftCommitSealSigner} makes
    * @return the block
    */
   QbftBlock createSealedBlock(
-      final QbftBlock block, final int roundNumber, final Collection<SECPSignature> commitSeals);
+      final QbftBlock block, final int roundNumber, final Map<Address, Bytes> commitSeals);
 }

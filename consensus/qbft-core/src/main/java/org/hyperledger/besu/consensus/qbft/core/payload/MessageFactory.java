@@ -33,6 +33,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 
+import org.apache.tuweni.bytes.Bytes;
 import org.apache.tuweni.bytes.Bytes32;
 
 /** The Message factory. */
@@ -135,9 +136,7 @@ public class MessageFactory {
    * @return the commit
    */
   public Commit createCommit(
-      final ConsensusRoundIdentifier roundIdentifier,
-      final Hash digest,
-      final SECPSignature commitSeal) {
+      final ConsensusRoundIdentifier roundIdentifier, final Hash digest, final Bytes commitSeal) {
     final CommitPayload payload = new CommitPayload(roundIdentifier, digest, commitSeal);
     return new Commit(createSignedMessage(payload));
   }

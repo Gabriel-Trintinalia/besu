@@ -20,15 +20,18 @@ import org.hyperledger.besu.consensus.common.bft.ConsensusRoundIdentifier;
 import org.hyperledger.besu.consensus.common.bft.payload.SignedData;
 import org.hyperledger.besu.consensus.qbft.core.messagedata.QbftV1;
 import org.hyperledger.besu.consensus.qbft.core.payload.CommitPayload;
+import org.hyperledger.besu.crypto.SECPSignature;
 import org.hyperledger.besu.crypto.SignatureAlgorithmFactory;
 import org.hyperledger.besu.cryptoservices.NodeKey;
 import org.hyperledger.besu.cryptoservices.NodeKeyUtils;
 import org.hyperledger.besu.datatypes.Address;
 import org.hyperledger.besu.datatypes.Hash;
 import org.hyperledger.besu.ethereum.core.Util;
+import org.hyperledger.besu.ethereum.rlp.BytesValueRLPOutput;
 
 import java.math.BigInteger;
 
+import org.apache.tuweni.bytes.Bytes;
 import org.apache.tuweni.bytes.Bytes32;
 import org.junit.jupiter.api.Test;
 
@@ -42,7 +45,8 @@ public class CommitTest {
             new ConsensusRoundIdentifier(77L, 0),
             Hash.ZERO,
             SignatureAlgorithmFactory.getInstance()
-                .createSignature(BigInteger.ONE, BigInteger.ONE, (byte) 0));
+                .createSignature(BigInteger.ONE, BigInteger.ONE, (byte) 0)
+                .encodedBytes());
     final SignedData<CommitPayload> signed =
         SignedData.create(
             payload, nodeKey.sign(Bytes32.wrap(payload.hashForSignature().getBytes())));
@@ -59,7 +63,8 @@ public class CommitTest {
             new ConsensusRoundIdentifier(1, 1),
             Hash.ZERO,
             SignatureAlgorithmFactory.getInstance()
-                .createSignature(BigInteger.ONE, BigInteger.ONE, (byte) 0));
+                .createSignature(BigInteger.ONE, BigInteger.ONE, (byte) 0)
+                .encodedBytes());
 
     final SignedData<CommitPayload> signedCommitPayload =
         SignedData.create(
@@ -73,5 +78,42 @@ public class CommitTest {
     assertThat(decodedPrepare.getAuthor()).isEqualTo(addr);
     assertThat(decodedPrepare.getSignedPayload())
         .isEqualToComparingFieldByField(signedCommitPayload);
+  }
+
+  @Test
+  public void sealIsCarriedAsOpaqueBytes() {
+    final NodeKey nodeKey = NodeKeyUtils.generate();
+    final Bytes seal = Bytes.repeat((byte) 0x5a, 7740);
+    final CommitPayload payload =
+        new CommitPayload(new ConsensusRoundIdentifier(3, 2), Hash.ZERO, seal);
+    final Commit commit =
+        new Commit(
+            SignedData.create(
+                payload, nodeKey.sign(Bytes32.wrap(payload.hashForSignature().getBytes()))));
+
+    assertThat(Commit.decode(commit.encode()).getCommitSeal()).isEqualTo(seal);
+  }
+
+  @Test
+  public void ecdsaSealKeepsItsEncoding() {
+    final SECPSignature signature =
+        SignatureAlgorithmFactory.getInstance()
+            .createSignature(BigInteger.TWO, BigInteger.TEN, (byte) 1);
+    final CommitPayload payload =
+        new CommitPayload(new ConsensusRoundIdentifier(3, 2), Hash.ZERO, signature.encodedBytes());
+
+    // [sequence, round, digest, 65-byte r || s || v], as before seals became opaque
+    final BytesValueRLPOutput expected = new BytesValueRLPOutput();
+    expected.startList();
+    expected.writeLongScalar(3);
+    expected.writeIntScalar(2);
+    expected.writeBytes(Hash.ZERO.getBytes());
+    expected.writeBytes(signature.encodedBytes());
+    expected.endList();
+    final BytesValueRLPOutput actual = new BytesValueRLPOutput();
+    payload.writeTo(actual);
+
+    assertThat(actual.encoded()).isEqualTo(expected.encoded());
+    assertThat(signature.encodedBytes().size()).isEqualTo(65);
   }
 }

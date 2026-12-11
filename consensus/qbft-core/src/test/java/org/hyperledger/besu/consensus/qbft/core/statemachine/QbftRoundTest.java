@@ -19,6 +19,7 @@ import static java.util.Collections.singletonList;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -41,23 +42,26 @@ import org.hyperledger.besu.consensus.qbft.core.types.QbftBlockCreator;
 import org.hyperledger.besu.consensus.qbft.core.types.QbftBlockHeader;
 import org.hyperledger.besu.consensus.qbft.core.types.QbftBlockImporter;
 import org.hyperledger.besu.consensus.qbft.core.types.QbftBlockInterface;
+import org.hyperledger.besu.consensus.qbft.core.types.QbftCommitSealSigner;
 import org.hyperledger.besu.consensus.qbft.core.types.QbftMinedBlockObserver;
 import org.hyperledger.besu.consensus.qbft.core.types.QbftProtocolSchedule;
 import org.hyperledger.besu.consensus.qbft.core.validation.MessageValidator;
 import org.hyperledger.besu.consensus.qbft.core.validation.QbftBlockHeaderTestFixture;
-import org.hyperledger.besu.crypto.SECPSignature;
 import org.hyperledger.besu.crypto.SignatureAlgorithmFactory;
 import org.hyperledger.besu.cryptoservices.NodeKey;
 import org.hyperledger.besu.cryptoservices.NodeKeyUtils;
 import org.hyperledger.besu.datatypes.Address;
+import org.hyperledger.besu.datatypes.Hash;
 import org.hyperledger.besu.plugin.services.securitymodule.SecurityModuleException;
 import org.hyperledger.besu.util.Subscribers;
 
 import java.math.BigInteger;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 
+import org.apache.tuweni.bytes.Bytes;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -95,9 +99,10 @@ public class QbftRoundTest {
 
   private QbftBlock proposedBlock;
 
-  private final SECPSignature remoteCommitSeal =
+  private final Bytes remoteCommitSeal =
       SignatureAlgorithmFactory.getInstance()
-          .createSignature(BigInteger.ONE, BigInteger.ONE, (byte) 1);
+          .createSignature(BigInteger.ONE, BigInteger.ONE, (byte) 1)
+          .encodedBytes();
 
   @BeforeEach
   public void setup() {
@@ -402,5 +407,52 @@ public class QbftRoundTest {
     assertThat(roundState.constructPreparedCertificate()).isEmpty();
 
     verifyNoInteractions(transmitter);
+  }
+
+  @Test
+  public void commitSealIsMadeByTheGivenSignerOverTheCommitHash() {
+    final QbftBlock commitBlock =
+        new QbftBlockTestFixture()
+            .blockHeader(new QbftBlockHeaderTestFixture().number(2).buildHeader())
+            .build();
+    when(blockInterface.replaceRoundForCommitBlock(eq(proposedBlock), eq(0)))
+        .thenReturn(commitBlock);
+    when(blockCreator.createSealedBlock(eq(proposedBlock), eq(0), any())).thenReturn(proposedBlock);
+
+    final List<Hash> signedHashes = new ArrayList<>();
+    final Bytes seal = Bytes.repeat((byte) 0x5a, 7740);
+    final QbftCommitSealSigner signer =
+        (height, commitHash) -> {
+          assertThat(height).isEqualTo(roundIdentifier.getSequenceNumber());
+          signedHashes.add(commitHash);
+          return seal;
+        };
+
+    final RoundState roundState = new RoundState(roundIdentifier, 1, messageValidator);
+    final QbftRound round =
+        new QbftRound(
+            roundState,
+            blockCreator,
+            blockInterface,
+            protocolSchedule,
+            subscribers,
+            signer,
+            localAddress,
+            messageFactory,
+            transmitter,
+            roundTimer,
+            parentHeader);
+
+    round.handleProposalMessage(
+        messageFactory.createProposal(
+            roundIdentifier, proposedBlock, Collections.emptyList(), Collections.emptyList()));
+
+    assertThat(signedHashes).containsExactly(commitBlock.getHash());
+    verify(blockCreator)
+        .createSealedBlock(
+            eq(proposedBlock),
+            eq(0),
+            argThat(seals -> List.copyOf(seals.values()).equals(List.of(seal))));
+    verify(blockImporter).importBlock(eq(proposedBlock), any());
   }
 }

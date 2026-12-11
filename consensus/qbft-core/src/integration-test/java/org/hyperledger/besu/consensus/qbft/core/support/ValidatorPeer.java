@@ -34,13 +34,13 @@ import org.hyperledger.besu.consensus.qbft.core.payload.PreparePayload;
 import org.hyperledger.besu.consensus.qbft.core.payload.RoundChangePayload;
 import org.hyperledger.besu.consensus.qbft.core.statemachine.PreparedCertificate;
 import org.hyperledger.besu.consensus.qbft.core.types.QbftBlock;
-import org.hyperledger.besu.crypto.SECPSignature;
 import org.hyperledger.besu.datatypes.Hash;
 
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 
+import org.apache.tuweni.bytes.Bytes;
 import org.apache.tuweni.bytes.Bytes32;
 
 // Each "inject" function returns the SignedPayload representation of the transmitted message.
@@ -69,12 +69,13 @@ public class ValidatorPeer extends DefaultValidatorPeer {
 
   public Commit injectCommit(final ConsensusRoundIdentifier rId, final QbftBlock block) {
     final QbftBlock commitBlock = createCommitBlockFromProposalBlock(block, rId.getRoundNumber());
-    final SECPSignature commitSeal = nodeKey.sign(Bytes32.wrap(commitBlock.getHash().getBytes()));
+    final Bytes commitSeal =
+        nodeKey.sign(Bytes32.wrap(commitBlock.getHash().getBytes())).encodedBytes();
     return injectCommit(rId, block.getHash(), commitSeal);
   }
 
   public Commit injectCommit(
-      final ConsensusRoundIdentifier rId, final Hash digest, final SECPSignature commitSeal) {
+      final ConsensusRoundIdentifier rId, final Hash digest, final Bytes commitSeal) {
     final Commit payload = messageFactory.createCommit(rId, digest, commitSeal);
     injectMessage(CommitMessageData.create(payload));
     return payload;

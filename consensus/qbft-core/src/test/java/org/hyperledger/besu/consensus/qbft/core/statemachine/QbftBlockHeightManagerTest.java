@@ -596,7 +596,8 @@ public class QbftBlockHeightManagerTest {
                 futureRoundIdentifier,
                 Hash.fromHexStringLenient("0"),
                 SignatureAlgorithmFactory.getInstance()
-                    .createSignature(BigInteger.ONE, BigInteger.ONE, (byte) 1));
+                    .createSignature(BigInteger.ONE, BigInteger.ONE, (byte) 1)
+                    .encodedBytes());
 
     manager.handlePreparePayload(prepare);
     manager.handleCommitPayload(commit);
@@ -644,7 +645,8 @@ public class QbftBlockHeightManagerTest {
                 roundIdentifier,
                 Hash.fromHexStringLenient("0"),
                 SignatureAlgorithmFactory.getInstance()
-                    .createSignature(BigInteger.ONE, BigInteger.ONE, (byte) 1));
+                    .createSignature(BigInteger.ONE, BigInteger.ONE, (byte) 1)
+                    .encodedBytes());
 
     manager.handlePreparePayload(prepare);
     manager.handleCommitPayload(commit);

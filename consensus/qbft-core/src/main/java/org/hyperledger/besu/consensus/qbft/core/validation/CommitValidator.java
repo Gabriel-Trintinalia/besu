@@ -18,9 +18,9 @@ import org.hyperledger.besu.consensus.common.bft.ConsensusRoundIdentifier;
 import org.hyperledger.besu.consensus.common.bft.payload.SignedData;
 import org.hyperledger.besu.consensus.qbft.core.messagewrappers.Commit;
 import org.hyperledger.besu.consensus.qbft.core.payload.CommitPayload;
+import org.hyperledger.besu.consensus.qbft.core.types.QbftCommitSealVerifier;
 import org.hyperledger.besu.datatypes.Address;
 import org.hyperledger.besu.datatypes.Hash;
-import org.hyperledger.besu.ethereum.core.Util;
 
 import java.util.Collection;
 
@@ -38,6 +38,7 @@ public class CommitValidator {
   private final ConsensusRoundIdentifier targetRound;
   private final Hash expectedDigest;
   private final Hash expectedCommitDigest;
+  private final QbftCommitSealVerifier commitSealVerifier;
 
   /**
    * Instantiates a new Commit validator.
@@ -52,10 +53,34 @@ public class CommitValidator {
       final ConsensusRoundIdentifier targetRound,
       final Hash expectedDigest,
       final Hash expectedCommitDigest) {
+    this(
+        validators,
+        targetRound,
+        expectedDigest,
+        expectedCommitDigest,
+        QbftCommitSealVerifier.ecRecover());
+  }
+
+  /**
+   * Instantiates a new Commit validator that checks commit seals with the given verifier.
+   *
+   * @param validators the validators
+   * @param targetRound the target round
+   * @param expectedDigest the expected digest
+   * @param expectedCommitDigest the expected commit digest
+   * @param commitSealVerifier the commit seal verifier
+   */
+  public CommitValidator(
+      final Collection<Address> validators,
+      final ConsensusRoundIdentifier targetRound,
+      final Hash expectedDigest,
+      final Hash expectedCommitDigest,
+      final QbftCommitSealVerifier commitSealVerifier) {
     this.validators = validators;
     this.targetRound = targetRound;
     this.expectedDigest = expectedDigest;
     this.expectedCommitDigest = expectedCommitDigest;
+    this.commitSealVerifier = commitSealVerifier;
   }
 
   /**
@@ -100,22 +125,16 @@ public class CommitValidator {
       return false;
     }
 
-    final Address commitSealCreator =
-        Util.signatureToAddress(payload.getCommitSeal(), expectedCommitDigest);
-
-    // A crafted Commit can carry a seal that does not recover to an address, for which
-    // Util.signatureToAddress returns null. Reject it rather than dereference null below, which
-    // would throw and lose the round for every validator processing the message.
-    if (commitSealCreator == null) {
-      LOG.info("{}: Seal did not recover to an address", ERROR_PREFIX);
-      return false;
-    }
-
-    if (!commitSealCreator.equals(signedPayload.getAuthor())) {
+    // A crafted Commit can carry any bytes as its seal; the verifier must reject them rather than
+    // throw, which would lose the round for every validator processing the message.
+    if (!commitSealVerifier.verify(
+        targetRound.getSequenceNumber(),
+        signedPayload.getAuthor(),
+        expectedCommitDigest,
+        payload.getCommitSeal())) {
       LOG.info(
-          "{}: Seal was not created by the message transmitter {} was {}",
+          "{}: Seal was not created by the message transmitter {}",
           ERROR_PREFIX,
-          commitSealCreator,
           signedPayload.getAuthor());
       return false;
     }

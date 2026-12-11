@@ -20,15 +20,18 @@ import org.hyperledger.besu.consensus.common.bft.BftExtraDataCodec;
 import org.hyperledger.besu.consensus.qbft.core.types.QbftBlock;
 import org.hyperledger.besu.consensus.qbft.core.types.QbftBlockCreator;
 import org.hyperledger.besu.consensus.qbft.core.types.QbftBlockHeader;
-import org.hyperledger.besu.crypto.SECPSignature;
+import org.hyperledger.besu.crypto.SignatureAlgorithmFactory;
+import org.hyperledger.besu.datatypes.Address;
 import org.hyperledger.besu.ethereum.blockcreation.BlockCreationTiming;
 import org.hyperledger.besu.ethereum.blockcreation.BlockCreator;
 import org.hyperledger.besu.ethereum.core.Block;
 import org.hyperledger.besu.ethereum.core.BlockHeader;
 import org.hyperledger.besu.ethereum.core.BlockHeaderBuilder;
 
-import java.util.Collection;
+import java.util.Map;
 import java.util.Optional;
+
+import org.apache.tuweni.bytes.Bytes;
 
 /** Adaptor class to allow a {@link BlockCreator} to be used as a {@link QbftBlockCreator}. */
 public class QbftBlockCreatorAdaptor implements QbftBlockCreator {
@@ -75,7 +78,7 @@ public class QbftBlockCreatorAdaptor implements QbftBlockCreator {
 
   @Override
   public QbftBlock createSealedBlock(
-      final QbftBlock block, final int roundNumber, final Collection<SECPSignature> commitSeals) {
+      final QbftBlock block, final int roundNumber, final Map<Address, Bytes> commitSeals) {
     final Block besuBlock = AdaptorUtil.toBesuBlock(block);
     final QbftBlockHeader initialHeader = block.getHeader();
     final BftExtraData initialExtraData =
@@ -84,7 +87,9 @@ public class QbftBlockCreatorAdaptor implements QbftBlockCreator {
     final BftExtraData sealedExtraData =
         new BftExtraData(
             initialExtraData.getVanityData(),
-            commitSeals,
+            commitSeals.values().stream()
+                .map(SignatureAlgorithmFactory.getInstance()::decodeSignature)
+                .toList(),
             initialExtraData.getVote(),
             roundNumber,
             initialExtraData.getValidators());

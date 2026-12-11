@@ -107,7 +107,7 @@ public class QbftRoundFactory {
         blockInterface,
         protocolSchedule,
         minedBlockObservers,
-        finalState.getNodeKey(),
+        finalState.getCommitSealSigner(),
         finalState.getLocalAddress(),
         messageFactory,
         messageTransmitter,

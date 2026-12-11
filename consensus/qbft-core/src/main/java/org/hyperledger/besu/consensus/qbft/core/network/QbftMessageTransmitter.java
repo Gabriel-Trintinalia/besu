@@ -30,7 +30,6 @@ import org.hyperledger.besu.consensus.qbft.core.payload.PreparePayload;
 import org.hyperledger.besu.consensus.qbft.core.payload.RoundChangePayload;
 import org.hyperledger.besu.consensus.qbft.core.statemachine.PreparedCertificate;
 import org.hyperledger.besu.consensus.qbft.core.types.QbftBlock;
-import org.hyperledger.besu.crypto.SECPSignature;
 import org.hyperledger.besu.datatypes.Hash;
 import org.hyperledger.besu.ethereum.mainnet.block.access.list.BlockAccessList;
 import org.hyperledger.besu.plugin.services.securitymodule.SecurityModuleException;
@@ -38,6 +37,7 @@ import org.hyperledger.besu.plugin.services.securitymodule.SecurityModuleExcepti
 import java.util.List;
 import java.util.Optional;
 
+import org.apache.tuweni.bytes.Bytes;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -115,9 +115,7 @@ public class QbftMessageTransmitter {
    * @param commitSeal the commit seal
    */
   public void multicastCommit(
-      final ConsensusRoundIdentifier roundIdentifier,
-      final Hash digest,
-      final SECPSignature commitSeal) {
+      final ConsensusRoundIdentifier roundIdentifier, final Hash digest, final Bytes commitSeal) {
     try {
       final Commit data = messageFactory.createCommit(roundIdentifier, digest, commitSeal);
 

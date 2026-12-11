@@ -64,6 +64,7 @@ import org.hyperledger.besu.plugin.services.worldstate.MutableWorldState;
 import java.math.BigInteger;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -102,8 +103,9 @@ class ValidatedBlockCacheFastPathTest {
   private final BlockHeader parentHeader = new BlockHeaderTestFixture().number(1).buildHeader();
   private final BlockBody body =
       new BlockBody(List.of(generator.transaction(), generator.transaction()), emptyList());
-  private final List<SECPSignature> commitSeals =
-      List.of(new SECPSignature(BigInteger.ONE, BigInteger.ONE, (byte) 1));
+  private final Map<Address, Bytes> commitSeals =
+      Map.of(
+          Address.ZERO, new SECPSignature(BigInteger.ONE, BigInteger.ONE, (byte) 1).encodedBytes());
   // the importer of the protocol spec, used by the QBFT round and the network
   private ValidatedBlockImporter specImporter;
 

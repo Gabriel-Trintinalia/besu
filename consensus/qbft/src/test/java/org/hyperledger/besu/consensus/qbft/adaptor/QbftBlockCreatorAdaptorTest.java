@@ -39,6 +39,7 @@ import org.hyperledger.besu.ethereum.core.TransactionReceipt;
 
 import java.math.BigInteger;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import org.apache.tuweni.bytes.Bytes;
@@ -113,7 +114,11 @@ class QbftBlockCreatorAdaptorTest {
     final Block committedBlock =
         AdaptorUtil.toBesuBlock(
             qbftBlockCreator.createSealedBlock(
-                proposal, 3, List.of(new SECPSignature(BigInteger.ONE, BigInteger.ONE, (byte) 1))));
+                proposal,
+                3,
+                Map.of(
+                    Address.ZERO,
+                    new SECPSignature(BigInteger.ONE, BigInteger.ONE, (byte) 1).encodedBytes())));
     assertThat(committedBlock.getHash()).isNotEqualTo(besuBlock.getHash());
     assertThat(validatedBlockCache.get(committedBlock.getHash()))
         .contains(
@@ -141,7 +146,8 @@ class QbftBlockCreatorAdaptorTest {
 
     QbftBlockCreatorAdaptor qbftBlockCreator =
         new QbftBlockCreatorAdaptor(blockCreator, qbftExtraDataCodec, validatedBlockCache);
-    QbftBlock sealedBlock = qbftBlockCreator.createSealedBlock(block, 1, List.of(seal));
+    QbftBlock sealedBlock =
+        qbftBlockCreator.createSealedBlock(block, 1, Map.of(Address.ZERO, seal.encodedBytes()));
     BftExtraData sealedExtraData =
         qbftExtraDataCodec.decode(AdaptorUtil.toBesuBlockHeader(sealedBlock.getHeader()));
     assertThat(sealedExtraData.getVanityData()).isEqualTo(Bytes.wrap(new byte[32]));

@@ -20,16 +20,15 @@ import org.hyperledger.besu.consensus.qbft.core.messagewrappers.Prepare;
 import org.hyperledger.besu.consensus.qbft.core.messagewrappers.Proposal;
 import org.hyperledger.besu.consensus.qbft.core.types.QbftBlock;
 import org.hyperledger.besu.consensus.qbft.core.validation.MessageValidator;
-import org.hyperledger.besu.crypto.SECPSignature;
 import org.hyperledger.besu.datatypes.Address;
 import org.hyperledger.besu.ethereum.mainnet.block.access.list.BlockAccessList;
 
-import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
+import org.apache.tuweni.bytes.Bytes;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -188,12 +187,14 @@ public class RoundState {
   /**
    * Gets commit seals.
    *
-   * @return the commit seals
+   * @return the commit seals by the validator that sent them, in the order received
    */
-  public Collection<SECPSignature> getCommitSeals() {
-    return commitMessages.values().stream()
-        .map(cp -> cp.getSignedPayload().getPayload().getCommitSeal())
-        .collect(Collectors.toList());
+  public Map<Address, Bytes> getCommitSeals() {
+    final Map<Address, Bytes> seals = new LinkedHashMap<>();
+    commitMessages.forEach(
+        (author, commit) ->
+            seals.put(author, commit.getSignedPayload().getPayload().getCommitSeal()));
+    return seals;
   }
 
   /**

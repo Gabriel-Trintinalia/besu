@@ -32,12 +32,11 @@ import org.hyperledger.besu.consensus.qbft.core.types.QbftBlockCreator.BlockCrea
 import org.hyperledger.besu.consensus.qbft.core.types.QbftBlockHeader;
 import org.hyperledger.besu.consensus.qbft.core.types.QbftBlockImporter;
 import org.hyperledger.besu.consensus.qbft.core.types.QbftBlockInterface;
+import org.hyperledger.besu.consensus.qbft.core.types.QbftCommitSealSigner;
 import org.hyperledger.besu.consensus.qbft.core.types.QbftMinedBlockObserver;
 import org.hyperledger.besu.consensus.qbft.core.types.QbftProtocolSchedule;
-import org.hyperledger.besu.crypto.SECPSignature;
 import org.hyperledger.besu.cryptoservices.NodeKey;
 import org.hyperledger.besu.datatypes.Address;
-import org.hyperledger.besu.datatypes.Hash;
 import org.hyperledger.besu.ethereum.mainnet.block.access.list.BlockAccessList;
 import org.hyperledger.besu.plugin.services.securitymodule.SecurityModuleException;
 import org.hyperledger.besu.util.Subscribers;
@@ -45,7 +44,7 @@ import org.hyperledger.besu.util.Subscribers;
 import java.util.List;
 import java.util.Optional;
 
-import org.apache.tuweni.bytes.Bytes32;
+import org.apache.tuweni.bytes.Bytes;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -68,7 +67,8 @@ public class QbftRound {
   /** The Protocol schedule. */
   protected final QbftProtocolSchedule protocolSchedule;
 
-  private final NodeKey nodeKey;
+  private final QbftCommitSealSigner commitSealSigner;
+  private Optional<Bytes> localCommitSeal = Optional.empty();
   private final Address localAddress;
   private final MessageFactory messageFactory; // used only to create stored local msgs
   private final QbftMessageTransmitter transmitter;
@@ -102,12 +102,53 @@ public class QbftRound {
       final QbftMessageTransmitter transmitter,
       final RoundTimer roundTimer,
       final QbftBlockHeader parentHeader) {
+    this(
+        roundState,
+        blockCreator,
+        blockInterface,
+        protocolSchedule,
+        observers,
+        QbftCommitSealSigner.nodeKey(nodeKey),
+        localAddress,
+        messageFactory,
+        transmitter,
+        roundTimer,
+        parentHeader);
+  }
+
+  /**
+   * Instantiates a new Qbft round that makes its commit seals with the given signer.
+   *
+   * @param roundState the round state
+   * @param blockCreator the block creator
+   * @param blockInterface the block interface
+   * @param protocolSchedule the protocol schedule
+   * @param observers the observers
+   * @param commitSealSigner the commit seal signer
+   * @param localAddress the local address
+   * @param messageFactory the message factory
+   * @param transmitter the transmitter
+   * @param roundTimer the round timer
+   * @param parentHeader the parent header
+   */
+  public QbftRound(
+      final RoundState roundState,
+      final QbftBlockCreator blockCreator,
+      final QbftBlockInterface blockInterface,
+      final QbftProtocolSchedule protocolSchedule,
+      final Subscribers<QbftMinedBlockObserver> observers,
+      final QbftCommitSealSigner commitSealSigner,
+      final Address localAddress,
+      final MessageFactory messageFactory,
+      final QbftMessageTransmitter transmitter,
+      final RoundTimer roundTimer,
+      final QbftBlockHeader parentHeader) {
     this.roundState = roundState;
     this.blockCreator = blockCreator;
     this.blockInterface = blockInterface;
     this.protocolSchedule = protocolSchedule;
     this.observers = observers;
-    this.nodeKey = nodeKey;
+    this.commitSealSigner = commitSealSigner;
     this.localAddress = localAddress;
     this.messageFactory = messageFactory;
     this.transmitter = transmitter;
@@ -287,7 +328,7 @@ public class QbftRound {
 
     if (blockAccepted) {
       final QbftBlock block = roundState.getProposedBlock().get();
-      final SECPSignature commitSeal;
+      final Bytes commitSeal;
       try {
         commitSeal = createCommitSeal(block);
       } catch (final SecurityModuleException e) {
@@ -382,10 +423,15 @@ public class QbftRound {
     }
   }
 
-  private SECPSignature createCommitSeal(final QbftBlock block) {
-    final QbftBlock commitBlock = createCommitBlock(block);
-    final Hash commitHash = commitBlock.getHash();
-    return nodeKey.sign(Bytes32.wrap(commitHash.getBytes()));
+  private Bytes createCommitSeal(final QbftBlock block) {
+    // A round accepts one proposal, so it seals one block: sign once, as some schemes sign slowly
+    if (localCommitSeal.isEmpty()) {
+      localCommitSeal =
+          Optional.of(
+              commitSealSigner.sign(
+                  getRoundIdentifier().getSequenceNumber(), createCommitBlock(block).getHash()));
+    }
+    return localCommitSeal.get();
   }
 
   private QbftBlock createCommitBlock(final QbftBlock block) {
