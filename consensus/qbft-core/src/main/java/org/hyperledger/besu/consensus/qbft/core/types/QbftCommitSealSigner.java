@@ -17,6 +17,8 @@ package org.hyperledger.besu.consensus.qbft.core.types;
 import org.hyperledger.besu.cryptoservices.NodeKey;
 import org.hyperledger.besu.datatypes.Hash;
 
+import java.util.concurrent.CompletableFuture;
+
 import org.apache.tuweni.bytes.Bytes;
 import org.apache.tuweni.bytes.Bytes32;
 
@@ -25,6 +27,9 @@ import org.apache.tuweni.bytes.Bytes32;
  *
  * <p>The seal travels in Commit messages and ends up in the sealed block as opaque bytes, so a
  * chain can use any signature scheme its {@link QbftCommitSealVerifier} accepts.
+ *
+ * <p>A round starts its seal when it accepts a proposal, and needs it once it is prepared. A scheme
+ * that signs slowly can override {@link #signAsync} to sign on another thread meanwhile.
  */
 @FunctionalInterface
 public interface QbftCommitSealSigner {
@@ -39,6 +44,21 @@ public interface QbftCommitSealSigner {
    *     cannot sign
    */
   Bytes sign(long height, Hash commitHash);
+
+  /**
+   * Starts signing a commit hash. By default it signs at once, on the calling thread.
+   *
+   * @param height the height of the block
+   * @param commitHash the hash of the block with the commit round in place
+   * @return the commit seal, or the reason it cannot be made
+   */
+  default CompletableFuture<Bytes> signAsync(final long height, final Hash commitHash) {
+    try {
+      return CompletableFuture.completedFuture(sign(height, commitHash));
+    } catch (final RuntimeException e) {
+      return CompletableFuture.failedFuture(e);
+    }
+  }
 
   /**
    * The default seal: an ECDSA signature by the node key, which peers check with {@link

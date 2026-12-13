@@ -60,6 +60,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 
 import org.apache.tuweni.bytes.Bytes;
 import org.junit.jupiter.api.BeforeEach;
@@ -454,5 +455,99 @@ public class QbftRoundTest {
             eq(0),
             argThat(seals -> List.copyOf(seals.values()).equals(List.of(seal))));
     verify(blockImporter).importBlock(eq(proposedBlock), any());
+  }
+
+  @Test
+  public void slowCommitSealHoldsBackOnlyTheCommit() {
+    when(blockInterface.replaceRoundForCommitBlock(eq(proposedBlock), eq(0)))
+        .thenReturn(proposedBlock);
+    when(blockCreator.createSealedBlock(eq(proposedBlock), eq(0), any())).thenReturn(proposedBlock);
+
+    final Bytes seal = Bytes.repeat((byte) 0x5a, 7740);
+    final CompletableFuture<Bytes> pendingSeal = new CompletableFuture<>();
+    final QbftCommitSealSigner signer =
+        new QbftCommitSealSigner() {
+          @Override
+          public Bytes sign(final long height, final Hash commitHash) {
+            throw new AssertionError("signs in the background");
+          }
+
+          @Override
+          public CompletableFuture<Bytes> signAsync(final long height, final Hash commitHash) {
+            return pendingSeal;
+          }
+        };
+
+    final RoundState roundState = new RoundState(roundIdentifier, 2, messageValidator);
+    final QbftRound round =
+        new QbftRound(
+            roundState,
+            blockCreator,
+            blockInterface,
+            protocolSchedule,
+            subscribers,
+            signer,
+            localAddress,
+            messageFactory,
+            transmitter,
+            roundTimer,
+            parentHeader);
+
+    round.handleProposalMessage(
+        messageFactory.createProposal(
+            roundIdentifier, proposedBlock, Collections.emptyList(), Collections.emptyList()));
+
+    // the prepare goes out while the seal is being made
+    verify(transmitter).multicastPrepare(roundIdentifier, proposedBlock.getHash());
+    verify(transmitter, never()).multicastCommit(any(), any(), any());
+
+    pendingSeal.complete(seal);
+    round.handlePrepareMessage(
+        messageFactory2.createPrepare(roundIdentifier, proposedBlock.getHash()));
+
+    verify(transmitter).multicastCommit(roundIdentifier, proposedBlock.getHash(), seal);
+    assertThat(roundState.isCommitted()).isFalse();
+
+    round.handleCommitMessage(
+        messageFactory2.createCommit(roundIdentifier, proposedBlock.getHash(), remoteCommitSeal));
+
+    verify(blockCreator)
+        .createSealedBlock(
+            eq(proposedBlock), eq(0), argThat(seals -> seals.get(localAddress).equals(seal)));
+    verify(blockImporter).importBlock(eq(proposedBlock), any());
+  }
+
+  @Test
+  public void failedCommitSealSendsNoCommit() {
+    when(blockInterface.replaceRoundForCommitBlock(eq(proposedBlock), eq(0)))
+        .thenReturn(proposedBlock);
+    final QbftCommitSealSigner signer =
+        (height, commitHash) -> {
+          throw new SecurityModuleException("no key");
+        };
+
+    final RoundState roundState = new RoundState(roundIdentifier, 1, messageValidator);
+    final QbftRound round =
+        new QbftRound(
+            roundState,
+            blockCreator,
+            blockInterface,
+            protocolSchedule,
+            subscribers,
+            signer,
+            localAddress,
+            messageFactory,
+            transmitter,
+            roundTimer,
+            parentHeader);
+
+    round.handleProposalMessage(
+        messageFactory.createProposal(
+            roundIdentifier, proposedBlock, Collections.emptyList(), Collections.emptyList()));
+
+    verify(transmitter).multicastPrepare(roundIdentifier, proposedBlock.getHash());
+    verify(transmitter, never()).multicastCommit(any(), any(), any());
+    assertThat(roundState.isCommitted()).isFalse();
+    verifyNoInteractions(blockImporter);
   }
 }
