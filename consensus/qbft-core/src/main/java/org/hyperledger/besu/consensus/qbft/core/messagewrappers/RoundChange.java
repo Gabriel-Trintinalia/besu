@@ -198,7 +198,8 @@ public class RoundChange extends BftMessage<RoundChangePayload> {
       final Bytes data, final QbftBlockCodec blockEncoder, final int maxCertEntries) {
     final RLPInput rlpIn = RLP.input(data);
     final int items = rlpIn.enterList();
-    final SignedData<RoundChangePayload> payload = readPayload(rlpIn, RoundChangePayload::readFrom);
+    final SignedData<RoundChangePayload> payload =
+        readSignedPayload(rlpIn, RoundChangePayload::readFrom);
 
     final Optional<QbftBlock> block;
     if (rlpIn.nextIsList() && rlpIn.nextSize() == 0) {
@@ -217,7 +218,7 @@ public class RoundChange extends BftMessage<RoundChangePayload> {
         (items == LEGACY_ROUND_CHANGE_ITEM_COUNT) ? Optional.empty() : readBlockAccessList(rlpIn);
 
     final List<SignedData<PreparePayload>> prepares =
-        rlpIn.readList(r -> readPayload(r, PreparePayload::readFrom), maxCertEntries);
+        rlpIn.readList(r -> readSignedPayload(r, PreparePayload::readFrom), maxCertEntries);
     rlpIn.leaveList();
 
     return new RoundChange(payload, block, blockAccessList, blockEncoder, prepares);

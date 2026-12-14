@@ -24,7 +24,7 @@ import org.hyperledger.besu.consensus.qbft.core.messagewrappers.RoundChange;
 import org.hyperledger.besu.consensus.qbft.core.statemachine.PreparedCertificate;
 import org.hyperledger.besu.consensus.qbft.core.types.QbftBlock;
 import org.hyperledger.besu.consensus.qbft.core.types.QbftBlockCodec;
-import org.hyperledger.besu.crypto.SECPSignature;
+import org.hyperledger.besu.consensus.qbft.core.types.QbftMessageSigner;
 import org.hyperledger.besu.cryptoservices.NodeKey;
 import org.hyperledger.besu.datatypes.Hash;
 import org.hyperledger.besu.ethereum.mainnet.block.access.list.BlockAccessList;
@@ -34,12 +34,11 @@ import java.util.List;
 import java.util.Optional;
 
 import org.apache.tuweni.bytes.Bytes;
-import org.apache.tuweni.bytes.Bytes32;
 
 /** The Message factory. */
 public class MessageFactory {
 
-  private final NodeKey nodeKey;
+  private final QbftMessageSigner signer;
   private final QbftBlockCodec blockEncoder;
   private final boolean useLegacyEncoding;
 
@@ -50,12 +49,24 @@ public class MessageFactory {
    * @param blockEncoder the block encoder
    */
   public MessageFactory(final NodeKey nodeKey, final QbftBlockCodec blockEncoder) {
-    this(nodeKey, blockEncoder, false);
+    this(QbftMessageSigner.nodeKey(nodeKey), blockEncoder, false);
+  }
+
+  /**
+   * Instantiates a new Message factory that signs with a given signer.
+   *
+   * @param signer the message signer
+   * @param blockEncoder the block encoder
+   */
+  public MessageFactory(final QbftMessageSigner signer, final QbftBlockCodec blockEncoder) {
+    this(signer, blockEncoder, false);
   }
 
   private MessageFactory(
-      final NodeKey nodeKey, final QbftBlockCodec blockEncoder, final boolean useLegacyEncoding) {
-    this.nodeKey = nodeKey;
+      final QbftMessageSigner signer,
+      final QbftBlockCodec blockEncoder,
+      final boolean useLegacyEncoding) {
+    this.signer = signer;
     this.blockEncoder = blockEncoder;
     this.useLegacyEncoding = useLegacyEncoding;
   }
@@ -69,7 +80,7 @@ public class MessageFactory {
    */
   public static MessageFactory withLegacyEncoding(
       final NodeKey nodeKey, final QbftBlockCodec blockEncoder) {
-    return new MessageFactory(nodeKey, blockEncoder, true);
+    return new MessageFactory(QbftMessageSigner.nodeKey(nodeKey), blockEncoder, true);
   }
 
   /**
@@ -198,8 +209,6 @@ public class MessageFactory {
   }
 
   private <M extends Payload> SignedData<M> createSignedMessage(final M payload) {
-    final SECPSignature signature =
-        nodeKey.sign(Bytes32.wrap(payload.hashForSignature().getBytes()));
-    return SignedData.create(payload, signature);
+    return signer.sign(payload);
   }
 }

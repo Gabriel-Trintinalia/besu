@@ -30,7 +30,12 @@ import org.apache.tuweni.bytes.Bytes;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The type Signed data.
+ * A payload and its author's signature.
+ *
+ * <p>Usually an ECDSA signature, from which the author is recovered, written as {@code [payload,
+ * signature]}. A scheme that cannot recover its signer, such as a hash-based one, names the author
+ * instead, written as {@code [payload, signature, author]}: until a consensus protocol has checked
+ * such a signature against the author's key, it proves nothing.
  *
  * @param <M> the type parameter of Payload
  */
@@ -40,7 +45,8 @@ public class SignedData<M extends Payload> implements Authored {
       SignatureAlgorithmFactory.getInstance().getHalfCurveOrder();
 
   private final Address sender;
-  private final SECPSignature signature;
+  private final Bytes signature;
+  private final boolean authorRecovered;
   private final M unsignedPayload;
 
   /**
@@ -55,14 +61,33 @@ public class SignedData<M extends Payload> implements Authored {
   public static <T extends Payload> SignedData<T> create(
       final T payload, final SECPSignature signature) {
     final Hash msgHash = payload.hashForSignature();
-    return new SignedData<>(payload, Util.signatureToAddress(signature, msgHash), signature);
-  }
-
-  private SignedData(
-      final M unsignedPayload, final @Nullable Address sender, final SECPSignature signature) {
     if (!(signature.getS().compareTo(HALF_CURVE_ORDER) <= 0)) {
       throw new IllegalArgumentException("Signature is invalid");
     }
+    return new SignedData<>(
+        payload, Util.signatureToAddress(signature, msgHash), signature.encodedBytes(), true);
+  }
+
+  /**
+   * Create signed data that names its author, for a signature the author cannot be recovered from.
+   * The signature is not checked here.
+   *
+   * @param <T> the type parameter
+   * @param payload the payload
+   * @param author the author
+   * @param signature the signature, in the author's scheme
+   * @return the signed data
+   */
+  public static <T extends Payload> SignedData<T> createWithAuthor(
+      final T payload, final Address author, final Bytes signature) {
+    return new SignedData<>(payload, author, signature, false);
+  }
+
+  private SignedData(
+      final M unsignedPayload,
+      final @Nullable Address sender,
+      final Bytes signature,
+      final boolean authorRecovered) {
     // Util.signatureToAddress returns null when the signature does not recover. Signed entries
     // embedded in other messages (prepares, round changes) are not covered by the outer signature,
     // and the author is later looked up in natural-ordering sets that throw on null, so reject it
@@ -73,6 +98,25 @@ public class SignedData<M extends Payload> implements Authored {
     this.unsignedPayload = unsignedPayload;
     this.sender = sender;
     this.signature = signature;
+    this.authorRecovered = authorRecovered;
+  }
+
+  /**
+   * The signature, encoded.
+   *
+   * @return the signature
+   */
+  public Bytes getSignature() {
+    return signature;
+  }
+
+  /**
+   * Whether the author was recovered from an ECDSA signature, which proves it, rather than named.
+   *
+   * @return true if recovered
+   */
+  public boolean isAuthorRecovered() {
+    return authorRecovered;
   }
 
   @Override
@@ -97,7 +141,10 @@ public class SignedData<M extends Payload> implements Authored {
   public void writeTo(final RLPOutput output) {
     output.startList();
     unsignedPayload.writeTo(output);
-    output.writeBytes(signature.encodedBytes());
+    output.writeBytes(signature);
+    if (!authorRecovered) {
+      output.writeBytes(sender.getBytes());
+    }
     output.endList();
   }
 
@@ -135,7 +182,9 @@ public class SignedData<M extends Payload> implements Authored {
   public String toString() {
     return new StringJoiner(", ", SignedData.class.getSimpleName() + "[", "]")
         .add("sender=" + sender)
-        .add("signature=" + signature)
+        .add(
+            "signature="
+                + (authorRecovered ? signature : signature.size() + " bytes, author named"))
         .add("unsignedPayload=" + unsignedPayload)
         .toString();
   }

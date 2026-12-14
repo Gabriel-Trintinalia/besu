@@ -18,15 +18,20 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import org.hyperledger.besu.consensus.common.bft.ConsensusRoundIdentifier;
+import org.hyperledger.besu.consensus.common.bft.payload.Payload;
 import org.hyperledger.besu.consensus.common.bft.payload.SignedData;
 import org.hyperledger.besu.consensus.qbft.core.messagedata.QbftV1;
+import org.hyperledger.besu.consensus.qbft.core.payload.MessageFactory;
 import org.hyperledger.besu.consensus.qbft.core.payload.PreparePayload;
+import org.hyperledger.besu.consensus.qbft.core.types.QbftMessageSigner;
 import org.hyperledger.besu.cryptoservices.NodeKey;
 import org.hyperledger.besu.cryptoservices.NodeKeyUtils;
 import org.hyperledger.besu.datatypes.Address;
 import org.hyperledger.besu.datatypes.Hash;
 import org.hyperledger.besu.ethereum.core.Util;
+import org.hyperledger.besu.ethereum.rlp.RLP;
 import org.hyperledger.besu.ethereum.rlp.RLPException;
+import org.hyperledger.besu.ethereum.rlp.RLPInput;
 
 import org.apache.tuweni.bytes.Bytes;
 import org.apache.tuweni.bytes.Bytes32;
@@ -72,5 +77,35 @@ public class PrepareTest {
     assertThat(decodedPrepare.getAuthor()).isEqualTo(addr);
     assertThat(decodedPrepare.getSignedPayload())
         .isEqualToComparingFieldByField(signedPreparePayload);
+  }
+
+  @Test
+  public void aPrepareSignedInAnotherSchemeNamesItsAuthor() {
+    final Address author = Address.fromHexString("0x00000000000000000000000000000000000000aa");
+    final Bytes signature = Bytes.repeat((byte) 0x5a, 7740);
+    final QbftMessageSigner signer =
+        new QbftMessageSigner() {
+          @Override
+          public <M extends Payload> SignedData<M> sign(final M payload) {
+            return SignedData.createWithAuthor(payload, author, signature);
+          }
+        };
+    final Prepare prepare =
+        new MessageFactory(signer, null)
+            .createPrepare(new ConsensusRoundIdentifier(1, 1), Hash.ZERO);
+
+    final Prepare decoded = Prepare.decode(prepare.encode());
+
+    assertThat(decoded.getAuthor()).isEqualTo(author);
+    assertThat(decoded.getSignedPayload().getSignature()).isEqualTo(signature);
+    assertThat(decoded.getSignedPayload().isAuthorRecovered()).isFalse();
+    assertThat(decoded.getSignedPayload()).isEqualTo(prepare.getSignedPayload());
+    // [payload, signature, author]
+    final RLPInput rlp = RLP.input(prepare.encode());
+    rlp.enterList();
+    rlp.skipNext();
+    assertThat(rlp.readBytes()).isEqualTo(signature);
+    assertThat(Address.readFrom(rlp)).isEqualTo(author);
+    assertThat(rlp.isEndOfCurrentList()).isTrue();
   }
 }

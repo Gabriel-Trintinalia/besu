@@ -51,6 +51,15 @@ public interface QbftFinalState {
   }
 
   /**
+   * Gets the checker of received messages' signatures. The default accepts ECDSA signatures only.
+   *
+   * @return the message verifier
+   */
+  default QbftMessageVerifier getMessageVerifier() {
+    return QbftMessageVerifier.ecRecover();
+  }
+
+  /**
    * Gets round timer.
    *
    * @return the round timer

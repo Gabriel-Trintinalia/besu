@@ -129,13 +129,13 @@ public class Proposal extends BftMessage<ProposalPayload> {
     final RLPInput rlpIn = RLP.input(data);
     rlpIn.enterList();
     final SignedData<ProposalPayload> payload =
-        readPayload(rlpIn, rlpInput -> ProposalPayload.readFrom(rlpInput, blockEncoder));
+        readSignedPayload(rlpIn, rlpInput -> ProposalPayload.readFrom(rlpInput, blockEncoder));
 
     rlpIn.enterList();
     final List<SignedData<RoundChangePayload>> roundChanges =
-        rlpIn.readList(r -> readPayload(r, RoundChangePayload::readFrom), maxCertEntries);
+        rlpIn.readList(r -> readSignedPayload(r, RoundChangePayload::readFrom), maxCertEntries);
     final List<SignedData<PreparePayload>> prepares =
-        rlpIn.readList(r -> readPayload(r, PreparePayload::readFrom), maxCertEntries);
+        rlpIn.readList(r -> readSignedPayload(r, PreparePayload::readFrom), maxCertEntries);
     rlpIn.leaveList();
 
     rlpIn.leaveList();

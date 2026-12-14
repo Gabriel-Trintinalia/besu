@@ -122,6 +122,34 @@ public class BftMessage<P extends Payload> implements Authored, RoundSpecific {
     return SignedData.create(unsignedMessageData, signature);
   }
 
+  /**
+   * Read a payload signed either way {@link SignedData} allows: with an ECDSA signature, or with a
+   * signature that names its author. The caller must check named authors' signatures.
+   *
+   * @param <T> the type parameter of Payload
+   * @param rlpInput the rlp input
+   * @param decoder the decoder
+   * @return the signed data
+   */
+  protected static <T extends Payload> SignedData<T> readSignedPayload(
+      final RLPInput rlpInput, final Function<RLPInput, T> decoder) {
+    rlpInput.enterList();
+    final T unsignedMessageData = decoder.apply(rlpInput);
+    final Bytes signature = rlpInput.readBytes();
+    final SignedData<T> signed;
+    if (rlpInput.isEndOfCurrentList()) {
+      signed =
+          SignedData.create(
+              unsignedMessageData,
+              SignatureAlgorithmFactory.getInstance().decodeSignature(signature));
+    } else {
+      signed =
+          SignedData.createWithAuthor(unsignedMessageData, Address.readFrom(rlpInput), signature);
+    }
+    rlpInput.leaveList();
+    return signed;
+  }
+
   @Override
   public String toString() {
     return new StringJoiner(", ", BftMessage.class.getSimpleName() + "[", "]")

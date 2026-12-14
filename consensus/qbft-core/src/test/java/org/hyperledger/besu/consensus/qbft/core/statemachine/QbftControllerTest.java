@@ -14,10 +14,12 @@
  */
 package org.hyperledger.besu.consensus.qbft.core.statemachine;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNoException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.util.Lists.newArrayList;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
@@ -33,6 +35,7 @@ import org.hyperledger.besu.consensus.common.bft.ConsensusRoundIdentifier;
 import org.hyperledger.besu.consensus.common.bft.MessageTracker;
 import org.hyperledger.besu.consensus.common.bft.events.BlockTimerExpiry;
 import org.hyperledger.besu.consensus.common.bft.events.RoundExpiry;
+import org.hyperledger.besu.consensus.common.bft.payload.SignedData;
 import org.hyperledger.besu.consensus.common.bft.statemachine.FutureMessageBuffer;
 import org.hyperledger.besu.consensus.qbft.core.QbftMessageFixture;
 import org.hyperledger.besu.consensus.qbft.core.QbftReceivedMessageEventFixture;
@@ -45,18 +48,23 @@ import org.hyperledger.besu.consensus.qbft.core.messagewrappers.Commit;
 import org.hyperledger.besu.consensus.qbft.core.messagewrappers.Prepare;
 import org.hyperledger.besu.consensus.qbft.core.messagewrappers.Proposal;
 import org.hyperledger.besu.consensus.qbft.core.messagewrappers.RoundChange;
+import org.hyperledger.besu.consensus.qbft.core.payload.PreparePayload;
 import org.hyperledger.besu.consensus.qbft.core.types.QbftBlockCodec;
 import org.hyperledger.besu.consensus.qbft.core.types.QbftBlockHeader;
 import org.hyperledger.besu.consensus.qbft.core.types.QbftBlockchain;
 import org.hyperledger.besu.consensus.qbft.core.types.QbftFinalState;
 import org.hyperledger.besu.consensus.qbft.core.types.QbftGossiper;
 import org.hyperledger.besu.consensus.qbft.core.types.QbftMessage;
+import org.hyperledger.besu.consensus.qbft.core.types.QbftMessageVerifier;
 import org.hyperledger.besu.consensus.qbft.core.types.QbftNewChainHead;
 import org.hyperledger.besu.consensus.qbft.core.types.QbftReceivedMessageEvent;
+import org.hyperledger.besu.cryptoservices.NodeKey;
+import org.hyperledger.besu.cryptoservices.NodeKeyUtils;
 import org.hyperledger.besu.datatypes.Address;
 import org.hyperledger.besu.datatypes.Hash;
 import org.hyperledger.besu.ethereum.rlp.BytesValueRLPOutput;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
@@ -124,6 +132,8 @@ public class QbftControllerTest {
     when(nextBlock.getNumber()).thenReturn(5L);
 
     when(qbftFinalState.isLocalNodeValidator()).thenReturn(true);
+    // the messages here are mocks, without signatures
+    when(qbftFinalState.getMessageVerifier()).thenReturn(message -> true);
     when(messageTracker.hasSeenMessage(any(Bytes32.class))).thenReturn(false);
   }
 
@@ -482,6 +492,75 @@ public class QbftControllerTest {
     out.writeLongScalar(sequence);
     for (int i = 0; i < depth; i++) out.endList();
     return out.encoded();
+  }
+
+  @Test
+  public void messageWhoseAuthorIsOnlyNamedIsDiscardedByDefault() {
+    when(qbftFinalState.getMessageVerifier()).thenReturn(QbftMessageVerifier.ecRecover());
+    final Prepare named =
+        new Prepare(
+            SignedData.createWithAuthor(
+                new PreparePayload(roundIdentifier, Hash.ZERO), validator, Bytes.of(1, 2, 3)));
+    setupPrepare(roundIdentifier, validator);
+    when(prepareMessageData.decode()).thenReturn(named);
+    constructQbftController();
+    qbftController.start();
+
+    qbftController.handleMessageEvent(new QbftReceivedMessageEventFixture(prepareMessage));
+
+    verify(blockHeightManager, never()).handlePreparePayload(any());
+    verify(qbftGossiper, never()).send(any(), anyBoolean());
+  }
+
+  @Test
+  public void messageIsHandledWhenTheVerifierAcceptsItsNamedAuthor() {
+    final List<SignedData<?>> checked = new ArrayList<>();
+    when(qbftFinalState.getMessageVerifier())
+        .thenReturn(
+            message -> {
+              checked.add(message);
+              return message.getSignature().equals(Bytes.of(1, 2, 3));
+            });
+    final Prepare named =
+        new Prepare(
+            SignedData.createWithAuthor(
+                new PreparePayload(roundIdentifier, Hash.ZERO), validator, Bytes.of(1, 2, 3)));
+    setupPrepare(roundIdentifier, validator);
+    when(prepareMessageData.decode()).thenReturn(named);
+    constructQbftController();
+    qbftController.start();
+
+    qbftController.handleMessageEvent(new QbftReceivedMessageEventFixture(prepareMessage));
+
+    assertThat(checked).containsExactly(named.getSignedPayload());
+    verify(blockHeightManager).handlePreparePayload(named);
+    verify(qbftGossiper).send(prepareMessage, false);
+  }
+
+  @Test
+  public void proposalWithAnEmbeddedSignatureThatDoesNotVerifyIsDiscarded() {
+    when(qbftFinalState.getMessageVerifier()).thenReturn(QbftMessageVerifier.ecRecover());
+    final NodeKey key = NodeKeyUtils.generate();
+    final SignedData<PreparePayload> signedPrepare =
+        SignedData.create(
+            new PreparePayload(roundIdentifier, Hash.ZERO),
+            key.sign(
+                Bytes32.wrap(
+                    new PreparePayload(roundIdentifier, Hash.ZERO).hashForSignature().getBytes())));
+    final SignedData<PreparePayload> namedPrepare =
+        SignedData.createWithAuthor(
+            new PreparePayload(roundIdentifier, Hash.ZERO), validator, Bytes.of(1));
+    setupProposal(roundIdentifier, validator);
+    when(proposal.getSignedPayload()).thenAnswer(invocation -> signedPrepare);
+    when(proposal.getRoundChanges()).thenReturn(List.of());
+    when(proposal.getPrepares()).thenReturn(List.of(signedPrepare, namedPrepare));
+    constructQbftController();
+    qbftController.start();
+
+    qbftController.handleMessageEvent(new QbftReceivedMessageEventFixture(proposalMessage));
+
+    verify(blockHeightManager, never()).handleProposalPayload(any());
+    verify(qbftGossiper, never()).send(any(), anyBoolean());
   }
 
   private void setupProposal(

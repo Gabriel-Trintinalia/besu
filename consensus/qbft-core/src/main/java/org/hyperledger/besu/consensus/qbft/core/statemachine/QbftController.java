@@ -23,6 +23,7 @@ import org.hyperledger.besu.consensus.common.bft.MessageTracker;
 import org.hyperledger.besu.consensus.common.bft.events.BlockTimerExpiry;
 import org.hyperledger.besu.consensus.common.bft.events.RoundExpiry;
 import org.hyperledger.besu.consensus.common.bft.messagewrappers.BftMessage;
+import org.hyperledger.besu.consensus.common.bft.payload.SignedData;
 import org.hyperledger.besu.consensus.common.bft.statemachine.FutureMessageBuffer;
 import org.hyperledger.besu.consensus.qbft.core.messagewrappers.Commit;
 import org.hyperledger.besu.consensus.qbft.core.messagewrappers.Prepare;
@@ -36,12 +37,15 @@ import org.hyperledger.besu.consensus.qbft.core.types.QbftEventHandler;
 import org.hyperledger.besu.consensus.qbft.core.types.QbftFinalState;
 import org.hyperledger.besu.consensus.qbft.core.types.QbftGossiper;
 import org.hyperledger.besu.consensus.qbft.core.types.QbftMessage;
+import org.hyperledger.besu.consensus.qbft.core.types.QbftMessageVerifier;
 import org.hyperledger.besu.consensus.qbft.core.types.QbftNewChainHead;
 import org.hyperledger.besu.consensus.qbft.core.types.QbftReceivedMessageEvent;
 import org.hyperledger.besu.consensus.qbft.core.validation.MessageValidator;
 import org.hyperledger.besu.consensus.qbft.core.validation.RoundChangeMessageValidator;
 import org.hyperledger.besu.crypto.Hash;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
@@ -318,6 +322,33 @@ public class QbftController implements QbftEventHandler {
 
   private boolean processMessage(final BftMessage<?> msg) {
     return isMsgFromKnownValidator(msg, finalState.getValidators())
-        && finalState.isLocalNodeValidator();
+        && finalState.isLocalNodeValidator()
+        && signaturesVerify(msg);
+  }
+
+  /**
+   * Checks every signature a message carries, its own and those of the round changes and prepares
+   * embedded in it, which justify a proposal or a prepared round.
+   */
+  private boolean signaturesVerify(final BftMessage<?> msg) {
+    final List<SignedData<?>> signed = new ArrayList<>();
+    signed.add(msg.getSignedPayload());
+    if (msg instanceof Proposal proposal) {
+      signed.addAll(proposal.getRoundChanges());
+      signed.addAll(proposal.getPrepares());
+    } else if (msg instanceof RoundChange roundChange) {
+      signed.addAll(roundChange.getPrepares());
+    }
+    final QbftMessageVerifier verifier = finalState.getMessageVerifier();
+    for (final SignedData<?> each : signed) {
+      if (!verifier.verify(each)) {
+        LOG.debug(
+            "Discarding a {} whose signature by {} does not verify",
+            msg.getClass().getSimpleName(),
+            each.getAuthor());
+        return false;
+      }
+    }
+    return true;
   }
 }
