@@ -21,6 +21,7 @@ import static org.hyperledger.besu.consensus.common.bft.ConsensusRoundHelpers.cr
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doAnswer;
@@ -241,9 +242,8 @@ public class QbftBlockHeightManagerTest {
             validatorProvider);
 
     manager.handleBlockTimerExpiry(roundIdentifier);
-    verify(messageTransmitter, atLeastOnce())
-        .multicastProposal(eq(roundIdentifier), any(), any(), any(), any());
-    verify(messageTransmitter, atLeastOnce()).multicastPrepare(eq(roundIdentifier), any());
+    verify(messageTransmitter, atLeastOnce()).multicastProposal(proposalFor(roundIdentifier));
+    verify(messageTransmitter, atLeastOnce()).multicastPrepare(prepareFor(roundIdentifier));
     verify(roundTimer, times(1)).startTimer(roundIdentifier);
     verify(finalState).isLocalNodeProposerForRound(eq(new ConsensusRoundIdentifier(1, 0)));
   }
@@ -266,9 +266,8 @@ public class QbftBlockHeightManagerTest {
             validatorProvider);
 
     manager.handleBlockTimerExpiry(roundIdentifier);
-    verify(messageTransmitter, never())
-        .multicastProposal(eq(roundIdentifier), any(), any(), any(), any());
-    verify(messageTransmitter, never()).multicastPrepare(eq(roundIdentifier), any());
+    verify(messageTransmitter, never()).multicastProposal(proposalFor(roundIdentifier));
+    verify(messageTransmitter, never()).multicastPrepare(prepareFor(roundIdentifier));
     verify(roundTimer, times(1)).startTimer(roundIdentifier);
     verify(finalState).isLocalNodeProposerForRound(eq(new ConsensusRoundIdentifier(1, 0)));
   }
@@ -467,9 +466,8 @@ public class QbftBlockHeightManagerTest {
     // to the proposal
     manager.handleBlockTimerExpiry(roundIdentifier);
 
-    verify(messageTransmitter, never())
-        .multicastProposal(eq(roundIdentifier), any(), any(), any(), any());
-    verify(messageTransmitter, never()).multicastPrepare(eq(roundIdentifier), any());
+    verify(messageTransmitter, never()).multicastProposal(proposalFor(roundIdentifier));
+    verify(messageTransmitter, never()).multicastPrepare(prepareFor(roundIdentifier));
     verify(finalState, never()).isLocalNodeProposerForRound(any());
   }
 
@@ -557,11 +555,7 @@ public class QbftBlockHeightManagerTest {
 
     verify(messageTransmitter, times(1))
         .multicastProposal(
-            eq(futureRoundIdentifier),
-            any(),
-            any(),
-            eq(roundChangArtifacts.getRoundChanges()),
-            eq(emptyList()));
+            proposalFor(futureRoundIdentifier, roundChangArtifacts.getRoundChanges(), emptyList()));
   }
 
   @Test
@@ -609,8 +603,8 @@ public class QbftBlockHeightManagerTest {
 
     manager.handleProposalPayload(futureRoundProposal);
 
-    verify(messageTransmitter, times(1)).multicastPrepare(eq(futureRoundIdentifier), any());
-    verify(messageTransmitter, times(1)).multicastCommit(eq(futureRoundIdentifier), any(), any());
+    verify(messageTransmitter, times(1)).multicastPrepare(prepareFor(futureRoundIdentifier));
+    verify(messageTransmitter, times(1)).multicastCommit(commitFor(futureRoundIdentifier));
   }
 
   @Test
@@ -654,8 +648,8 @@ public class QbftBlockHeightManagerTest {
     // Since we are also a proposer this will also send a proposal
     manager.handleBlockTimerExpiry(roundIdentifier);
 
-    verify(messageTransmitter, times(1)).multicastPrepare(eq(roundIdentifier), any());
-    verify(messageTransmitter, times(1)).multicastCommit(eq(roundIdentifier), any(), any());
+    verify(messageTransmitter, times(1)).multicastPrepare(prepareFor(roundIdentifier));
+    verify(messageTransmitter, times(1)).multicastCommit(commitFor(roundIdentifier));
   }
 
   @Test
@@ -887,5 +881,27 @@ public class QbftBlockHeightManagerTest {
 
     verify(roundFactory, times(1))
         .createNewRound(any(), eq(futureRoundIdentifier1.getRoundNumber()));
+  }
+
+  private static Proposal proposalFor(final ConsensusRoundIdentifier round) {
+    return argThat(proposal -> proposal != null && proposal.getRoundIdentifier().equals(round));
+  }
+
+  private static Proposal proposalFor(
+      final ConsensusRoundIdentifier round, final List<?> roundChanges, final List<?> prepares) {
+    return argThat(
+        proposal ->
+            proposal != null
+                && proposal.getRoundIdentifier().equals(round)
+                && proposal.getRoundChanges().equals(roundChanges)
+                && proposal.getPrepares().equals(prepares));
+  }
+
+  private static Prepare prepareFor(final ConsensusRoundIdentifier round) {
+    return argThat(prepare -> prepare != null && prepare.getRoundIdentifier().equals(round));
+  }
+
+  private static Commit commitFor(final ConsensusRoundIdentifier round) {
+    return argThat(commit -> commit != null && commit.getRoundIdentifier().equals(round));
   }
 }

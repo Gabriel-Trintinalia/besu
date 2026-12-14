@@ -30,8 +30,12 @@ import static org.mockito.Mockito.when;
 
 import org.hyperledger.besu.consensus.common.bft.ConsensusRoundIdentifier;
 import org.hyperledger.besu.consensus.common.bft.RoundTimer;
+import org.hyperledger.besu.consensus.common.bft.payload.Payload;
 import org.hyperledger.besu.consensus.common.bft.payload.SignedData;
 import org.hyperledger.besu.consensus.qbft.core.QbftBlockTestFixture;
+import org.hyperledger.besu.consensus.qbft.core.messagewrappers.Commit;
+import org.hyperledger.besu.consensus.qbft.core.messagewrappers.Prepare;
+import org.hyperledger.besu.consensus.qbft.core.messagewrappers.Proposal;
 import org.hyperledger.besu.consensus.qbft.core.messagewrappers.RoundChange;
 import org.hyperledger.besu.consensus.qbft.core.network.QbftMessageTransmitter;
 import org.hyperledger.besu.consensus.qbft.core.payload.MessageFactory;
@@ -43,6 +47,7 @@ import org.hyperledger.besu.consensus.qbft.core.types.QbftBlockHeader;
 import org.hyperledger.besu.consensus.qbft.core.types.QbftBlockImporter;
 import org.hyperledger.besu.consensus.qbft.core.types.QbftBlockInterface;
 import org.hyperledger.besu.consensus.qbft.core.types.QbftCommitSealSigner;
+import org.hyperledger.besu.consensus.qbft.core.types.QbftMessageSigner;
 import org.hyperledger.besu.consensus.qbft.core.types.QbftMinedBlockObserver;
 import org.hyperledger.besu.consensus.qbft.core.types.QbftProtocolSchedule;
 import org.hyperledger.besu.consensus.qbft.core.validation.MessageValidator;
@@ -96,7 +101,7 @@ public class QbftRoundTest {
   @Mock private QbftBlockInterface blockInterface;
   @Mock private QbftBlockCodec blockEncoder;
 
-  @Captor private ArgumentCaptor<QbftBlock> blockCaptor;
+  @Captor private ArgumentCaptor<Proposal> proposalCaptor;
 
   private QbftBlock proposedBlock;
 
@@ -169,8 +174,9 @@ public class QbftRoundTest {
     round.handleProposalMessage(
         messageFactory.createProposal(
             roundIdentifier, proposedBlock, Collections.emptyList(), Collections.emptyList()));
-    verify(transmitter, times(1)).multicastPrepare(roundIdentifier, proposedBlock.getHash());
-    verify(transmitter, never()).multicastCommit(any(), any(), any());
+    verify(transmitter, times(1))
+        .multicastPrepare(prepareFor(roundIdentifier, proposedBlock.getHash()));
+    verify(transmitter, never()).multicastCommit(any(Commit.class));
   }
 
   @Test
@@ -197,8 +203,8 @@ public class QbftRoundTest {
 
     round.startRoundWith(new RoundChangeArtifacts(emptyList(), Optional.empty()), 15);
     verify(transmitter, times(1))
-        .multicastProposal(eq(roundIdentifier), any(), any(), eq(emptyList()), eq(emptyList()));
-    verify(transmitter, times(1)).multicastPrepare(eq(roundIdentifier), any());
+        .multicastProposal(proposalFor(roundIdentifier, emptyList(), emptyList()));
+    verify(transmitter, times(1)).multicastPrepare(prepareFor(roundIdentifier));
   }
 
   @Test
@@ -245,13 +251,14 @@ public class QbftRoundTest {
     round.startRoundWith(roundChangeArtifacts, 15);
     verify(transmitter, times(1))
         .multicastProposal(
-            eq(roundIdentifier),
-            blockCaptor.capture(),
-            any(),
-            eq(singletonList(roundChange.getSignedPayload())),
-            eq(singletonList(preparedPayload)));
+            proposalFor(
+                roundIdentifier,
+                singletonList(roundChange.getSignedPayload()),
+                singletonList(preparedPayload)));
+    verify(transmitter, times(1)).multicastProposal(proposalCaptor.capture());
     verify(transmitter, times(1))
-        .multicastPrepare(eq(roundIdentifier), eq(blockCaptor.getValue().getHash()));
+        .multicastPrepare(
+            prepareFor(roundIdentifier, proposalCaptor.getValue().getBlock().getHash()));
 
     // Inject a single Prepare message, and confirm the roundState has gone to Prepared (which
     // indicates the block has entered the roundState (note: all msgs are deemed valid due to mocks)
@@ -292,13 +299,12 @@ public class QbftRoundTest {
     round.startRoundWith(roundChangeArtifacts, 15);
     verify(transmitter, times(1))
         .multicastProposal(
-            eq(roundIdentifier),
-            blockCaptor.capture(),
-            any(),
-            eq(List.of(roundChange.getSignedPayload())),
-            eq(Collections.emptyList()));
+            proposalFor(
+                roundIdentifier, List.of(roundChange.getSignedPayload()), Collections.emptyList()));
+    verify(transmitter, times(1)).multicastProposal(proposalCaptor.capture());
     verify(transmitter, times(1))
-        .multicastPrepare(eq(roundIdentifier), eq(blockCaptor.getValue().getHash()));
+        .multicastPrepare(
+            prepareFor(roundIdentifier, proposalCaptor.getValue().getBlock().getHash()));
 
     // Inject a single Prepare message, and confirm the roundState has gone to Prepared (which
     // indicates the block has entered the roundState (note: all msgs are deemed valid due to mocks)
@@ -498,14 +504,20 @@ public class QbftRoundTest {
             roundIdentifier, proposedBlock, Collections.emptyList(), Collections.emptyList()));
 
     // the prepare goes out while the seal is being made
-    verify(transmitter).multicastPrepare(roundIdentifier, proposedBlock.getHash());
-    verify(transmitter, never()).multicastCommit(any(), any(), any());
+    verify(transmitter).multicastPrepare(prepareFor(roundIdentifier, proposedBlock.getHash()));
+    verify(transmitter, never()).multicastCommit(any(Commit.class));
 
     pendingSeal.complete(seal);
     round.handlePrepareMessage(
         messageFactory2.createPrepare(roundIdentifier, proposedBlock.getHash()));
 
-    verify(transmitter).multicastCommit(roundIdentifier, proposedBlock.getHash(), seal);
+    verify(transmitter)
+        .multicastCommit(
+            argThat(
+                (Commit commit) ->
+                    commit.getRoundIdentifier().equals(roundIdentifier)
+                        && commit.getDigest().equals(proposedBlock.getHash())
+                        && commit.getCommitSeal().equals(seal)));
     assertThat(roundState.isCommitted()).isFalse();
 
     round.handleCommitMessage(
@@ -545,9 +557,73 @@ public class QbftRoundTest {
         messageFactory.createProposal(
             roundIdentifier, proposedBlock, Collections.emptyList(), Collections.emptyList()));
 
-    verify(transmitter).multicastPrepare(roundIdentifier, proposedBlock.getHash());
-    verify(transmitter, never()).multicastCommit(any(), any(), any());
+    verify(transmitter).multicastPrepare(prepareFor(roundIdentifier, proposedBlock.getHash()));
+    verify(transmitter, never()).multicastCommit(any(Commit.class));
     assertThat(roundState.isCommitted()).isFalse();
     verifyNoInteractions(blockImporter);
+  }
+
+  @Test
+  public void eachLocalMessageIsSignedOnce() {
+    when(blockInterface.replaceRoundForCommitBlock(eq(proposedBlock), eq(0)))
+        .thenReturn(proposedBlock);
+    when(blockCreator.createSealedBlock(eq(proposedBlock), eq(0), any())).thenReturn(proposedBlock);
+    final List<String> signed = new ArrayList<>();
+    final QbftMessageSigner byNodeKey = QbftMessageSigner.nodeKey(nodeKey);
+    final QbftMessageSigner counting =
+        new QbftMessageSigner() {
+          @Override
+          public <M extends Payload> SignedData<M> sign(final M payload) {
+            signed.add(payload.getClass().getSimpleName());
+            return byNodeKey.sign(payload);
+          }
+        };
+    final MessageFactory countingFactory = new MessageFactory(counting, blockEncoder);
+    final RoundState roundState = new RoundState(roundIdentifier, 1, messageValidator);
+    final QbftRound round =
+        new QbftRound(
+            roundState,
+            blockCreator,
+            blockInterface,
+            protocolSchedule,
+            subscribers,
+            nodeKey,
+            localAddress,
+            countingFactory,
+            transmitter,
+            roundTimer,
+            parentHeader);
+
+    round.handleProposalMessage(
+        messageFactory2.createProposal(
+            roundIdentifier, proposedBlock, Collections.emptyList(), Collections.emptyList()));
+
+    // the Prepare and the Commit that are counted are the ones sent
+    assertThat(signed).containsExactlyInAnyOrder("PreparePayload", "CommitPayload");
+    verify(transmitter).multicastPrepare(any(Prepare.class));
+    verify(transmitter).multicastCommit(any(Commit.class));
+    verify(blockImporter).importBlock(eq(proposedBlock), any());
+  }
+
+  private static Proposal proposalFor(
+      final ConsensusRoundIdentifier round, final List<?> roundChanges, final List<?> prepares) {
+    return argThat(
+        proposal ->
+            proposal != null
+                && proposal.getRoundIdentifier().equals(round)
+                && proposal.getRoundChanges().equals(roundChanges)
+                && proposal.getPrepares().equals(prepares));
+  }
+
+  private static Prepare prepareFor(final ConsensusRoundIdentifier round) {
+    return argThat(prepare -> prepare != null && prepare.getRoundIdentifier().equals(round));
+  }
+
+  private static Prepare prepareFor(final ConsensusRoundIdentifier round, final Hash digest) {
+    return argThat(
+        prepare ->
+            prepare != null
+                && prepare.getRoundIdentifier().equals(round)
+                && prepare.getDigest().equals(digest));
   }
 }

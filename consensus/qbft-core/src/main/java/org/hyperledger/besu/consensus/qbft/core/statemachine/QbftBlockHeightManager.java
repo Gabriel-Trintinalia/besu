@@ -336,11 +336,10 @@ public class QbftBlockHeightManager implements BaseQbftBlockHeightManager {
       // Its possible the locally created RoundChange triggers the transmission of a NewRound
       // message - so it must be handled accordingly.
       handleRoundChangePayload(localRoundChange);
+      transmitter.multicastRoundChange(localRoundChange);
     } catch (final SecurityModuleException e) {
       LOG.warn("Failed to create signed RoundChange message.", e);
     }
-
-    transmitter.multicastRoundChange(qbftRoundNew.getRoundIdentifier(), latestPreparedCertificate);
   }
 
   @Override

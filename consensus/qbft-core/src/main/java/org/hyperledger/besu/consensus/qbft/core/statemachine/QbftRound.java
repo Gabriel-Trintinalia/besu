@@ -47,7 +47,6 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 
-import org.apache.tuweni.bytes.Bytes;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -71,8 +70,9 @@ public class QbftRound {
   protected final QbftProtocolSchedule protocolSchedule;
 
   private final QbftCommitSealSigner commitSealSigner;
-  // A round accepts one proposal, so it seals one block: signed once, as some schemes sign slowly
-  private Optional<CompletableFuture<Bytes>> localCommitSeal = Optional.empty();
+  // A round accepts one proposal, so it commits one block: its seal and its Commit message are made
+  // once, in the background for schemes that sign slowly, while the round collects prepares
+  private Optional<CompletableFuture<Commit>> localCommit = Optional.empty();
   private boolean localCommitAdded = false;
   private final Address localAddress;
   private final MessageFactory messageFactory; // used only to create stored local msgs
@@ -251,12 +251,7 @@ public class QbftRound {
       return;
     }
 
-    transmitter.multicastProposal(
-        proposal.getRoundIdentifier(),
-        proposal.getSignedPayload().getPayload().getProposedBlock(),
-        proposal.getBlockAccessList(),
-        roundChanges,
-        prepares);
+    transmitter.multicastProposal(proposal);
     if (updateStateWithProposedBlock(proposal)) {
       sendPrepare(block);
     }
@@ -284,8 +279,7 @@ public class QbftRound {
       final Prepare localPrepareMessage =
           messageFactory.createPrepare(getRoundIdentifier(), block.getHash());
       peerIsPrepared(localPrepareMessage);
-      transmitter.multicastPrepare(
-          localPrepareMessage.getRoundIdentifier(), localPrepareMessage.getDigest());
+      transmitter.multicastPrepare(localPrepareMessage);
     } catch (final SecurityModuleException e) {
       LOG.warn("Failed to create a signed Prepare; {}", e.getMessage());
     }
@@ -333,11 +327,11 @@ public class QbftRound {
 
     if (blockAccepted) {
       final QbftBlock block = roundState.getProposedBlock().get();
-      startCommitSeal(block);
+      startCommit(block);
 
       // There are times handling a proposed block is enough to enter prepared.
       if (wasPrepared != roundState.isPrepared()) {
-        sendCommit(block);
+        sendCommit();
       }
 
       // can automatically add _our_ commit message to the roundState, once its seal is made
@@ -359,7 +353,7 @@ public class QbftRound {
     final boolean wasCommitted = roundState.isCommitted();
     roundState.addPrepareMessage(msg);
     if (wasPrepared != roundState.isPrepared()) {
-      sendCommit(roundState.getProposedBlock().get());
+      sendCommit();
     }
     addLocalCommitIfSealed();
     if (wasCommitted != roundState.isCommitted()) {
@@ -411,62 +405,57 @@ public class QbftRound {
     }
   }
 
-  /** Starts the local commit seal, which a slow scheme makes while the round collects prepares. */
-  private void startCommitSeal(final QbftBlock block) {
-    if (localCommitSeal.isPresent()) {
+  /**
+   * Starts the local commit: its seal, then the Commit message that carries it, made on the thread
+   * that completes the seal, so a slow scheme signs both while the round collects prepares.
+   */
+  private void startCommit(final QbftBlock block) {
+    if (localCommit.isPresent()) {
       return;
     }
-    final CompletableFuture<Bytes> seal =
-        commitSealSigner.signAsync(
-            getRoundIdentifier().getSequenceNumber(), createCommitBlock(block).getHash());
-    seal.whenComplete(
+    final ConsensusRoundIdentifier roundIdentifier = getRoundIdentifier();
+    final CompletableFuture<Commit> commit =
+        commitSealSigner
+            .signAsync(roundIdentifier.getSequenceNumber(), createCommitBlock(block).getHash())
+            .thenApply(seal -> messageFactory.createCommit(roundIdentifier, block.getHash(), seal));
+    commit.whenComplete(
         (result, error) -> {
           if (error != null) {
-            LOG.warn("Failed to construct commit seal; {}", unwrap(error).getMessage());
+            LOG.warn("Failed to create the local Commit; {}", unwrap(error).getMessage());
           }
         });
-    localCommitSeal = Optional.of(seal);
+    localCommit = Optional.of(commit);
   }
 
   /**
-   * The local commit seal, waiting for it if it is still being made: the round is prepared, and
-   * cannot commit without it.
+   * The local Commit, waiting for it if it is still being made: the round is prepared, and cannot
+   * commit without it.
    */
-  private Optional<Bytes> awaitCommitSeal() {
+  private Optional<Commit> awaitCommit() {
     try {
-      return localCommitSeal.map(CompletableFuture::join);
+      return localCommit.map(CompletableFuture::join);
     } catch (final CompletionException | CancellationException e) {
-      // logged when the seal failed
+      // logged when it failed
       return Optional.empty();
     }
   }
 
-  private void sendCommit(final QbftBlock block) {
-    awaitCommitSeal()
+  private void sendCommit() {
+    awaitCommit()
         .ifPresent(
-            seal -> {
+            commit -> {
               LOG.debug("Sending commit message. round={}", roundState.getRoundIdentifier());
-              transmitter.multicastCommit(getRoundIdentifier(), block.getHash(), seal);
+              transmitter.multicastCommit(commit);
             });
   }
 
-  /** Counts the local commit once its seal is made, without waiting for it. */
+  /** Counts the local Commit once it is made, without waiting for it. */
   private void addLocalCommitIfSealed() {
-    if (localCommitAdded || localCommitSeal.map(seal -> !seal.isDone()).orElse(true)) {
+    if (localCommitAdded || localCommit.map(commit -> !commit.isDone()).orElse(true)) {
       return;
     }
     localCommitAdded = true;
-    awaitCommitSeal()
-        .ifPresent(
-            seal -> {
-              try {
-                roundState.addCommitMessage(
-                    messageFactory.createCommit(
-                        getRoundIdentifier(), roundState.getProposedBlock().get().getHash(), seal));
-              } catch (final SecurityModuleException e) {
-                LOG.warn("Failed to create signed Commit message; {}", e.getMessage());
-              }
-            });
+    awaitCommit().ifPresent(roundState::addCommitMessage);
   }
 
   private static Throwable unwrap(final Throwable error) {

@@ -147,4 +147,40 @@ public class QbftMessageTransmitter {
       LOG.warn("Failed to generate signature for RoundChange (not sent): {} ", e.getMessage());
     }
   }
+
+  /**
+   * Multicast a proposal already signed, so it is not signed again.
+   *
+   * @param proposal the proposal
+   */
+  public void multicastProposal(final Proposal proposal) {
+    multicaster.send(ProposalMessageData.create(proposal));
+  }
+
+  /**
+   * Multicast a prepare already signed, so it is not signed again.
+   *
+   * @param prepare the prepare
+   */
+  public void multicastPrepare(final Prepare prepare) {
+    multicaster.send(PrepareMessageData.create(prepare));
+  }
+
+  /**
+   * Multicast a commit already signed, so it is not signed again.
+   *
+   * @param commit the commit
+   */
+  public void multicastCommit(final Commit commit) {
+    multicaster.send(CommitMessageData.create(commit));
+  }
+
+  /**
+   * Multicast a round change already signed, so it is not signed again.
+   *
+   * @param roundChange the round change
+   */
+  public void multicastRoundChange(final RoundChange roundChange) {
+    multicaster.send(RoundChangeMessageData.create(roundChange));
+  }
 }
